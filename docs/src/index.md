@@ -6,11 +6,6 @@ states, and Clifford-augmented matrix product states share the same circuit
 description. Stabilizer-code tools add encoding, logical operations, syndrome
 extraction, and recovery.
 
-## Steane vs Knill error correction
-
-Follow a physical Y error on wire 3 through both circuits in the
-[step-by-step Steane and Knill tutorial](@ref steane-vs-knill).
-
 ## Start with a Bell pair
 
 ```@example home
