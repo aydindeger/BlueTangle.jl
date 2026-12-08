@@ -343,6 +343,8 @@ julia --project=. examples/qec/03_noisy_phase_estimation.jl
 `steane_teleport(code, state; block=1)` transfers an encoded qubit to a fresh
 Steane block. The [teleportation example](examples/qec/07_logical_teleportation.jl)
 shows how both Bell readouts locate a physical Y error on the source.
+For a side-by-side run with the same input, follow the
+[Steane and Knill error-correction tutorial](examples/qec/08_steane_vs_knill.md).
 
 The [QEC learning path](examples/qec/README.md) also covers logical Bell pairs,
 fault propagation, code distances, and the distillation protocol. See the

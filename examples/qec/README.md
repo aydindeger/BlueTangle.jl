@@ -14,7 +14,7 @@ package, so it takes longer than later runs.
 ## Suggested order
 
 The numbering preserves the existing examples; the learning order is
-**01 → 02 → 04 → 05 → 07 → 06 → 03**.
+**01 → 02 → 04 → 05 → 07 → 08 → 06 → 03**.
 
 | Example | Question it answers | Simulation and cost |
 |:--|:--|:--|
@@ -23,6 +23,7 @@ The numbering preserves the existing examples; the learning order is
 | [04: Codes and distances](04_codes_and_distance.jl) | What distinguishes Shor, Steane, and Reed–Muller codes, and how is distance verified? | Bounded support search and statevectors up to 15 qubits |
 | [05: Noisy syndrome cycle](05_noisy_syndrome_cycle.jl) | How do verified cats and repeated syndromes protect a noisy recovery cycle? | One Steane block plus five Shor ancillas; small statevectors |
 | [07: Logical teleportation](07_logical_teleportation.jl) | How do the two Bell readouts remove a physical source error while transferring a complex logical state? | Three seven-qubit blocks in the joint MPS |
+| [08: Steane vs Knill correction](08_steane_vs_knill.md) | How does the same physical fault lead to an in-place repair or a correction on a fresh receiver? | Two blocks at a time for Steane extraction, three for Knill teleportation |
 | [06: Distillation walkthrough](06_distillation_walkthrough.jl) | Why does 15-to-1 reject one bad raw input but sometimes accept three? | Six-wire physical reference circuit and exact probability formulas |
 | [03: Full factory and phase estimation](03_noisy_phase_estimation.jl) | How does an algorithm obtain and consume a newly distilled resource on every trial? | Up to 42 entangled MPS wires; 47 physical wires including factory ancillas; more expensive |
 
@@ -120,7 +121,7 @@ initially `5e-4`. The script prints the records needed to follow the cycle.
 The detailed derivation and callback convention
 are in the [noisy-gadget guide](../../docs/src/fault_tolerance.md).
 
-## 5. Logical teleportation
+## 5. Logical teleportation and error correction
 
 ```sh
 julia --project=. examples/qec/07_logical_teleportation.jl
@@ -131,6 +132,10 @@ phase-flip and bit-flip components appear in the source X and sender Z
 readouts respectively. Vary `fault_site` to see both readouts identify
 the damaged wire. The receiver's decoded fidelity should be one to numerical
 precision in every branch.
+
+Example 08 runs Steane extraction and Knill teleportation on the same damaged
+input. Follow one measurement by hand, then change the input error and compare
+the two surviving blocks. [Walkthrough](08_steane_vs_knill.md) · [Julia example](08_steane_vs_knill.jl)
 
 ## 6. Magic-state distillation
 
