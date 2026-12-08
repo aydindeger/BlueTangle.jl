@@ -132,6 +132,70 @@ still grow with entanglement; these examples do not establish scalability.
 factory sets it explicitly. This numerical truncation is separate from the
 physical noise model and should be varied when checking simulation convergence.
 
+## [Steane and Knill recovery on the same input](@id steane-vs-knill)
+
+Suppose wire 3 of a Steane block suffers a physical ``Y_3=iX_3Z_3`` and
+all subsequent operations are ideal. A Steane round leaves the data on the
+original block. A Knill round consumes that block in a Bell measurement
+and transfers its logical state to a fresh receiver. Follow the measurements
+to see why these circuits use the same syndrome in different ways.
+
+**Steane recovery.** First, the data controls a transversal CNOT onto an
+encoded plus ancilla. An X on data wire 3 stays there and also flips ancilla
+wire 3, changing its Z readout. Next, an encoded zero ancilla controls a
+transversal CNOT onto the data. A Z on the data target stays there and also
+puts a Z on ancilla wire 3, changing its X readout. On clean data the plus
+target is invariant under logical X and the zero control leaves the data
+alone. The ancillas can therefore reveal the error while preserving the
+logical amplitudes.
+
+Here are the records from one simulated round, with wire 1 on the left.
+Each check counts the ones on a subset of four wires. A clean record has
+even parity on each subset, so an odd count contributes syndrome bit 1.
+
+| Measured ancilla | Raw word | Ones on (1,2,3,4) | Ones on (1,2,5,6) | Ones on (1,3,5,7) | Syndrome |
+|:--|:--|:--|:--|:--|:--|
+| Plus in Z | `0001001` | 1 | 0 | 1 | `101` |
+| Zero in X | `0111010` | 3 | 2 | 1 | `101` |
+
+The first and third checks are odd in both records. Their shared wires
+are 1 and 3. The second check includes wire 1 and is even, leaving **wire 3**.
+The Z record locates the X component there, and the X record locates the Z
+component there. Both ancillas have been measured. The original data still
+holds ``Y_3|\psi_L\rangle``, so applying one physical Y on wire 3 restores
+``|\psi_L\rangle`` because ``Y_3^2=I``.
+
+Replay the classical records, then check the inferred recovery on the
+original encoded state. BlueTangle's decoder takes the three X checks first.
+
+```@example steane_vs_knill
+using BlueTangle, LinearAlgebra
+code = steane_code()
+z_record = steane_readout([0, 0, 0, 1, 0, 0, 1])
+x_record = steane_readout([0, 1, 1, 1, 0, 1, 0])
+recovery = steane_decoder(code)(vcat(x_record.syndrome, z_record.syndrome))
+op = only(recovery)
+@assert op.name == "Y" && op.qubit == 3
+
+encoded = code.encode(normalize(ComplexF64[1, 0.2 + 0.7im]))
+damaged = apply(encoded, Op("Y", 3))
+fidelity = abs2(dot(encoded, apply(damaged, recovery)))
+@assert fidelity ≈ 1
+(recovery=(op.name, op.qubit), fidelity=fidelity)
+```
+
+**Knill recovery.** In one shot with the same input error, the source X
+record was `0111101` and the sender Z record was `1110001`. Again, each
+syndrome is `101`. This time the original data block has been measured.
+Flip bit 3 in each **classical word** to obtain `0101101` and `1100001`.
+Their four and three ones give logical Bell bits 0 and 1. The 1 from the
+sender means the receiver's two logical basis labels are exchanged. The 0
+from the source means the relative sign is preserved. A **logical X on the
+receiver** restores this branch. Try another shot to see how the Bell bits
+can change while both syndromes stay fixed.
+[Step-by-step walkthrough](https://github.com/aydindeger/BlueTangle.jl/blob/main/examples/qec/08_steane_vs_knill.md) ·
+[Runnable Julia example](https://github.com/aydindeger/BlueTangle.jl/blob/main/examples/qec/08_steane_vs_knill.jl)
+
 ## Fault-tolerant logical teleportation
 
 `steane_teleport(code, state; block=1)` moves the selected encoded qubit

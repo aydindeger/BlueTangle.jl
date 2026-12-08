@@ -23,7 +23,8 @@ This section develops the workflow in three parts:
 
 The [QEC example learning path](https://github.com/aydindeger/BlueTangle.jl/blob/main/examples/qec/README.md)
 provides runnable steps in the order Bell pair → fault propagation → code
-distance → noisy syndrome cycle → logical teleportation → distillation →
+distance → noisy syndrome cycle → logical teleportation →
+[Steane and Knill recovery](@ref steane-vs-knill) → distillation →
 full noisy algorithm. The last example includes the encoded MPS resource
 factory. Each step explains what to edit and how to interpret its output.
 

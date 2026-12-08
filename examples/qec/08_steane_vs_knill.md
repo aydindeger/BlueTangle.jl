@@ -20,30 +20,71 @@ julia --project=. examples/qec/08_steane_vs_knill.jl
 
 ## Steane measures two ancillas and keeps the data
 
-Each arrow below represents seven CNOTs. Wire $j$ of the control block
-couples only to wire $j$ of the target block. This is a *transversal* CNOT.
+### 1. Let the bit flip leave a trace on the first ancilla
 
-| Pass | CNOT control → target | Measure | What a changed bit tells us |
-|---|---|---|---|
-| 1 | Data → encoded $\lvert +_L\rangle$ ancilla | Ancilla in Z | A data $X$ propagates forwards to the target and flips its Z readout. |
-| 2 | Encoded $\lvert 0_L\rangle$ ancilla → data | Ancilla in X | A data $Z$ propagates backwards to the control and flips its X readout. |
+Call the original data block $D$. It holds $Y_3|\psi_L\rangle$, where
+$Y_3=iX_3Z_3$ acts on just its third wire. Prepare an ancilla $P$ in
+logical plus. Apply a CNOT from each data wire to the matching ancilla
+wire, then measure all seven wires of $P$ in Z.
 
-Why these particular ancillas? On clean data, either logical control value
-leaves the plus target unchanged, because $X_L|+_L\rangle=|+_L\rangle$.
-In the second pass the zero control leaves the logical data unchanged.
-We can therefore measure both ancillas without learning $\alpha$ or $\beta$.
-A physical $Y_3=iX_3Z_3$ carries both a bit flip and a phase flip, so it
-changes bit 3 in **both** readouts.
+Focus on wire 3. Under a CNOT, an $X$ on the control becomes an $X$ on
+both control and target. The $Z$ on the control stays where it is. Thus
+the error after this layer is $Y_{D_3}X_{P_3}$. The extra $X$ on $P_3$
+flips its Z measurement bit. The original $Y$ is still on $D_3$.
 
-Each measured bit records an eigenvalue in the chosen basis, with 0 for
-$+1$ and 1 for $-1$. To locate the flipped bit we only need three parities
-of the seven-bit word. In BlueTangle's wire order, a clean word has even parity on
-each of the sets **(1,2,3,4)**, **(1,2,5,6)** and **(1,3,5,7)**. Flipping bit 3
-makes the first and third parities odd and leaves the second even. The three
-parities, called the *syndrome*, are therefore `101`. Only wire 3 belongs to
-that combination of sets. Seeing `101` in the Z readout calls for $X_3$,
-and seeing it in the X readout calls for $Z_3$. Together these give a $Y_3$
-recovery up to a global phase. The data block is ready for its next gate.
+Why is it safe to measure $P$? On clean data the $|0_L\rangle_D$ part
+leaves $P$ alone and the $|1_L\rangle_D$ part applies $X_L$ to it. Both
+give the same ancilla state because $X_L|+_L\rangle=|+_L\rangle$. The
+ancilla can reveal the error while preserving the superposition on $D$.
+
+### 2. Let the phase flip leave a trace on the second ancilla
+
+Prepare a fresh ancilla $C$ in logical zero. Reverse the CNOT direction
+so that $C$ controls $D$. A $Z$ on the target becomes a $Z$ on both
+control and target, and an $X$ on the target stays there. The error after
+this layer is $Z_{C_3}Y_{D_3}$. Measure $C$ in X. Since $Z$ exchanges
+$|+\rangle$ and $|-\rangle$, bit 3 of this X readout flips. The logical
+zero control leaves the clean data unchanged, so this measurement also
+preserves its logical amplitudes.
+
+### 3. Use the two words to locate the error
+
+One run gave `0001001` for $P$ in Z and `0111010` for $C$ in X. Both
+words list wires 1 through 7 from left to right. A clean word has even
+parity on each of the three sets below. Count the ones in each subset and
+write 1 for odd parity or 0 for even parity. These three bits form the
+*syndrome*.
+
+| Wires checked | First ancilla in Z, `0001001` | Second ancilla in X, `0111010` |
+|---|---|---|
+| 1, 2, 3, 4 | `0001` → 1 one → **1** | `0111` → 3 ones → **1** |
+| 1, 2, 5, 6 | `0000` → 0 ones → **0** | `0101` → 2 ones → **0** |
+| 1, 3, 5, 7 | `0001` → 1 one → **1** | `0100` → 1 one → **1** |
+
+Both syndromes are `101`. Under the single-error assumption, the flipped bit
+belongs to the first and third sets, whose overlap is wires 1 and 3. The
+second check passed, which excludes wire 1. That leaves **wire 3**. The
+readout basis supplies the other piece of information. The Z word locates
+the data's **bit flip** at wire 3. The X word locates its **phase flip**
+at the same wire.
+
+### 4. Undo both components on the surviving data
+
+Only the ancillas have been measured. In this ideal circuit the original
+seven wires still hold $Y_3|\psi_L\rangle$. A bit flip and a phase flip on
+one wire compose to $Y$ up to a global phase, so `steane_decoder` selects
+a single physical $Y$ gate on wire 3 of $D$. Since $Y_3^2=I$, we recover
+
+$$
+Y_3\bigl(Y_3|\psi_L\rangle_D\bigr)
+=|\psi_L\rangle_D
+=\alpha|0_L\rangle_D+\beta|1_L\rangle_D.
+$$
+
+The example also prints repaired ancilla words. Steane recovery uses the
+two three-bit syndromes computed from the **raw** words. In the Knill
+circuit below, the source itself is measured, and the **whole-word parities**
+of the repaired records determine the logical operation on a fresh receiver.
 [Steane's encoded-ancilla construction](https://arxiv.org/abs/quant-ph/9611027)
 
 ## Knill measures the data and one half of a Bell pair
