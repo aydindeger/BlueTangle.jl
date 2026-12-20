@@ -6,6 +6,7 @@ makedocs(
     sitename = "BlueTangle.jl",
     authors="Aydin Deger",
     format = Documenter.HTML(
+        edit_link = "main",
         prettyurls = get(ENV, "CI", nothing) == "true"
     ),
     pages = [

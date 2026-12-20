@@ -43,6 +43,8 @@ end
     code = steane_code(2)
     decoder = steane_decoder(code)
     @test isempty(decoder(zeros(Int, code.m)))
+    correction = only(decoder([1.0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0]))
+    @test (correction.name, correction.qubit) == ("Y", 3)
     @test_throws DimensionMismatch decoder([0])
     @test_throws ArgumentError decoder(fill(2, code.m))
     @test_throws ArgumentError steane_decoder(StabilizerCode(["Z,Z,I", "I,Z,Z"]))

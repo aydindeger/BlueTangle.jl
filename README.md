@@ -3,429 +3,201 @@
 [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://deger.xyz/BlueTangle.jl)
 [![Build Status](https://github.com/aydindeger/BlueTangle.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/aydindeger/BlueTangle.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
-## Documentation
+**BlueTangle.jl** is a Julia toolkit for simulating noisy and dynamic quantum circuits—with unitary gates, Kraus noise channels, mid-circuit measurements, classical feed-forward, quantum error correction, Hamiltonian evolution, and variational circuits.
 
-[**BlueTangle.jl Documentation**](https://deger.xyz/BlueTangle.jl)
+Write one circuit description and run it across five backends: **statevectors**, **density matrices**, **matrix product states (MPS)**, **Clifford-augmented MPS (CAMPS)**, and the optional **PhasePoly** extension.
 
-## Introduction
+Developed by [Aydin Deger](https://deger.xyz). Full guide: [**BlueTangle.jl Documentation**](https://deger.xyz/BlueTangle.jl).
 
-BlueTangle is a Julia toolkit for quantum circuits with unitary gates, noise,
-mid-circuit measurements, and classical feed-forward. The same operations work
-with statevectors, density matrices, matrix product states, and
-Clifford-augmented matrix product states (CAMPS). It also includes
-stabilizer-code encoding and recovery, Hamiltonian evolution, variational
-circuits, and an optional PhasePoly backend for structured noiseless circuits.
-
-Examples below cover [quantum error correction](#quantum-error-correction),
-[quantum machine learning](#quantum-machine-learning), and
-[OpenQASM](#import-and-export-openqasm). The
-[documentation](https://deger.xyz/BlueTangle.jl) explains the supported methods
-and their assumptions. The package is experimental.
-
-BlueTangle is developed by [Aydin Deger](https://deger.xyz).
+---
 
 ## Installation
 
-Install BlueTangle from the Julia REPL:
+Requires **Julia 1.10+**.
 
 ```julia
 using Pkg
 Pkg.add(url="https://github.com/aydindeger/BlueTangle.jl")
-```
-
-Alternatively, type `] add https://github.com/aydindeger/BlueTangle.jl` directly in the Julia REPL.
-
-Load the package with:
-
-```julia
 using BlueTangle
 ```
 
-On Linux with glibc 2.41 or newer, the current PRIMA_jll 0.7.1 dependency can
-prevent loading with `cannot enable executable stack`. This is tracked in an
-[open upstream issue](https://github.com/libprima/PRIMA.jl/issues/46); Linux CI
-uses Ubuntu 24.04 while awaiting an upstream binary rebuild.
-
-For a local checkout, start Julia from the package root with `julia --project=.` and run:
-
+Optional extensions (install only if needed):
 ```julia
-using Pkg
-Pkg.instantiate()
-using BlueTangle
+Pkg.add("PyPlot")                                          # graphical circuit & measurement plots
+Pkg.add(url="https://github.com/aydindeger/PhasePoly.jl")  # compact noiseless PhasePoly backend
 ```
 
-To run the tests from the package root:
-
+For a local checkout (development, tests, and local docs):
 ```sh
-julia --project=. -e 'using Pkg; Pkg.test()'
-```
-
-Documentation dependencies are kept in `docs/Project.toml`. To build the documentation locally:
-
-```sh
+julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
 julia --project=docs -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'
 julia --project=docs docs/make.jl
 ```
 
-The generated site is written to `docs/build/`.
+> **Linux glibc ≥ 2.41 note:** `PRIMA_jll 0.7.1` can fail to load with `cannot enable executable stack` ([PRIMA.jl#46](https://github.com/libprima/PRIMA.jl/issues/46)). Linux CI uses Ubuntu 24.04 pending an upstream binary rebuild.
 
-## Basic usage
+---
 
-### GHZ state
+## Quickstart (Step by Step)
 
-An H gate followed by two CNOTs prepares the three-qubit GHZ state
-`(|000⟩ + |111⟩)/sqrt(2)`. Computational-basis measurements give correlated
-outcomes on all three qubits.
+### Step 1 — Build a circuit (GHZ state)
+Write circuits with explicit `Op(...)` objects or concise tuple shorthands (mixable with `ifOp` and `OpQC`). Qubit indices are 1-based, with qubit 1 as the most significant bit.
 
 ```julia
 using BlueTangle
 
-# Quantum operations to prepare the GHZ state
-hadamard = Op("H", 1)
-cnot1 = Op("CNOT", 1, 2)
-cnot2 = Op("CNOT", 2, 3)
-ops = [hadamard, cnot1, cnot2]
+ops = [Op("H", 1), Op("CX", 1, 2), Op("CX", 2, 3)]
+# Equivalent tuple shorthand: ops = [("H", 1), ("CX", 1, 2), ("CX", 2, 3)]
 
-# Equivalently, use tuple shorthand anywhere an operation list is accepted:
-# ops = [("H", 1), ("CNOT", 1, 2), ("CNOT", 2, 3)]
-# (Tuples expand via Op(t...) and can be mixed freely with Op(...), ifOp(...), and OpQC(...).)
-
-# Evolve a state directly, or prepare fresh shots from the operation list.
-state = apply(zero_state(3), ops)
-shots = 1000
-measurement = measure(ops, shots)
-
-# Output measurement details
-println("Expectation values:", measurement.expect)
-println("Total magnetization moments:", measurement.mag_moments)
-
-# Calculate and print correlations (e.g., ⟨Z₁Z₂⟩)
-correlations = correlation(measurement, [1, 2])
-println("Correlations:", correlations)
+plotq(ops)       # boxed ASCII diagram (no plotting package needed)
+get_stats(ops)   # qubit count, gate count, depth, 2-qubit counts
 ```
 
-## States, shots, and measurement records
-
-Choose the result you need:
+### Step 2 — Evolve, sample, and collect measurement records
 
 | Call | Returns |
 |:--|:--|
 | `apply(state, ops)` / `apply(ops; backend=...)` | Evolved state (or `(state, bits)` with `track_measurements=true`) |
-| `sample(state_or_ops, shots; backend=...)` | Raw final outcomes, as integers |
-| `measure(state_or_ops, shots; backend=...)` | Device-like `Measurement` with frequencies, expectations, and `.mid_measurements` |
+| `sample(state, shots)` / `sample(ops, shots; backend=...)` | Raw integer basis outcomes |
+| `measure(state, shots)` / `measure(ops, shots; backend=...)` | `Measurement` with `.bitstr`, `.sample`, `.expect`, `.mag_moments`, `.mid_measurements` |
 
 ```julia
-ops = [Op("H", 1), Op("CX", 1, 2)]
-draws = sample(ops, 1000)           # e.g. [0, 3, 3, 0, ...]
-measurement = Measurement(draws, 2) # summarize these draws on two qubits
-measurement.bitstr                  # observed outcomes: [0, 3]
-measurement.sample                  # their frequencies, approximately [0.5, 0.5]
+# Evolve directly or collect finite-shot statistics
+state = apply(zero_state(3), ops)
+m = measure(ops, 1000)
+println("Expectation values: ", m.expect)
+println("Magnetization moments: ", m.mag_moments)
+println("⟨Z₁Z₂⟩ correlation: ", correlation(m, [1, 2]))
 
+# Summarize existing raw draws, or request exact probabilities by omitting `shots`
+draws = sample([("H", 1), ("CX", 1, 2)], 1000)
+summary = Measurement(draws, 2)       # summary.bitstr == [0, 3], summary.sample ≈ [0.5, 0.5]
+exact = measure(state)                # exact probabilities (MPS/CAMPS up to 16 qubits)
+
+# Track mid-circuit measurements on single trajectories or across shots
 measured_ops = [ops; Op("MZ", 1)]
-state, bits = apply(zero_state(2), measured_ops; track_measurements=true)
-# Or collect per-shot mid-circuit records alongside final statistics:
-m = measure(measured_ops, 100)
-m.mid_measurements                  # 100 recorded mid-circuit bit vectors
+final_state, bits = apply(zero_state(3), measured_ops; track_measurements=true)
+m_mid = measure(measured_ops, 100)    # 100 per-shot bit vectors in m_mid.mid_measurements
 ```
 
-Use `measure(state)` without a shot count for exact probabilities. This has the
-same meaning for statevectors, density matrices, and MPS; exact MPS enumeration
-is limited to 16 qubits. For a larger MPS, supply a shot count explicitly.
-
-For density matrices, `apply(rho, ops)` averages over measurement outcomes,
-while `apply(rho, ops; track_measurements=true)` selects outcomes and returns
-their record. Noise remains averaged in either case. Statevectors, MPS, and
-CAMPS represent a single trajectory.
-
-### Backends
-
-Julia 1.10 or later is required. The same operation list works across all
-backends with `apply`, `measure`, `sample`, and `shadow`:
-
+### Step 3 — Switch backends, use CAMPS, and run MPS classical shadows
 ```julia
-ops = [Op("H", 1), Op("CX", 1, 2)]
-apply(ops; backend=:camps, cutoff=1e-12)
-measure(ops, 1000; backend=:statevector)
-measure(ops, 1000; backend=:tensor, cutoff=1e-12)
-measure(ops, 1000; backend=:camps, cutoff=1e-12, maxdim=64)
-measure(ops, 1000; backend=:density_matrix)
-# After `import PhasePoly` (optional extension, noiseless supported gates):
-measure(ops, 1000; backend=:phasepoly)
-```
+bell = [("H", 1), ("CX", 1, 2)]
+measure(bell, 1000; backend=:statevector)
+measure(bell, 1000; backend=:density_matrix)
+measure(bell, 1000; backend=:tensor, cutoff=1e-12)
+measure(bell, 1000; backend=:camps, cutoff=1e-12, maxdim=64)
 
-See the [Backends guide](docs/src/backends.md) for a side-by-side comparison,
-examples, and limitations of every backend.
-
-For circuits dominated by Clifford gates, stabilizer QEC, or moderate `T`-gate
-counts, the native **Clifford-Augmented MPS (`:camps` / `CAMPSState`)** backend
-separates stabilizer entanglement (`CliffordTableau`) from the MPS core:
-
-```julia
-ops = [Op("H", 1), Op("CX", 1, 2), Op("CX", 2, 3), Op("T", 2), Op("CZ", 1, 3)]
-st = camps(ops; N=3)             # |Ψ⟩ = C |φ⟩ with maxlinkdim(st) == 1
-expect(st, "Z")                  # exact Pauli expectations via Clifford pullback
+# Clifford-Augmented MPS (`:camps`): separates Clifford tableau C from MPS core |φ⟩
+st = camps([("H", 1), ("CX", 1, 2), ("CX", 2, 3), ("T", 2), ("CZ", 1, 3)]; N=3) # maxlinkdim(st) == 1
+expect(st, "Z")
 correlation(st, "X,Z", [1, 3])
+
+# Subsystem classical shadows directly on MPS (reconstructs a 4×4 matrix without a 2^N statevector)
+rho12 = shadow(ops, 1000; qubits=[1, 2], backend=:mps, cutoff=1e-12, maxdim=128)
 ```
 
-See the [Backends guide](docs/src/backends.md) (`:camps` subsection) and
-[`examples/camps_clifford_t.jl`](examples/camps_clifford_t.jl) for details on
-free-zero Pauli reduction, two-qubit Clifford disentangling, truncation
-controls (`cutoff`, `maxdim`, `disentangle`, `nsweeps`), noisy trajectories,
-and multi-block Steane QEC at bond dimension 1.
-
-The [measurement and reset examples](docs/src/examples.md) explain Pauli outcome
-bits, conditional branches, records from measurements inside a branch, and MPS
-truncation. `Op("RESET", q)` resets without recording its internal outcome;
-`apply(state, Op("MZ", q; if0="I", if1="X"); track_measurements=true)` retains
-the pre-reset bit. The examples also explain why explicit feedback gates can
-receive gate noise while standalone reset is ideal. See
-[reduced states and partial trace](docs/src/examples.md) for the distinction
-between keeping qubits in the vector API and discarding subsystems in the
-density-matrix API.
-
-Readout mitigation is available through `measure`; its corrected weights can be
-negative at finite shot counts. `sample` returns raw outcomes.
-
-MPS and CAMPS conversions and integer outcomes follow BlueTangle's convention:
-qubit 1 is the most significant bit. Outcomes wider than a machine integer use
-`BigInt`.
-
-Classical shadows can reconstruct a selected subsystem directly with MPS:
-
+### Step 4 — Add noise, mid-circuit feedback, and layout routing
 ```julia
-rho12 = shadow(ops, 1000; qubits=[1, 2], backend=:mps,
-               cutoff=1e-12, maxdim=128) # A 4×4 estimate, without a full statevector.
+noise = NoiseModel(Noise1("bit_flip", 0.002), Noise2("depolarizing", 0.01))
+
+# Exact mixed-state ensemble (density matrix sums all Kraus branches)
+rho = apply(ops; backend=:density_matrix, noise=noise)
+
+# Dynamic circuit: measure q1 in Z, flip q2 if outcome is 1, then reset q1
+dynamic = [("H", 1), Op("MZ", 1; if0="I", if1=Op("X", 2)), ("RESET", 1)]
+m_dyn = measure(dynamic, 200; options=Options(noise=noise, twirl=true))
+
+# Opt-in hardware routing & persistence
+routed = route([("H", 1), ("CX", 1, 5)], Layout([1 1 1; 1 0 1]))
+save_data(ops, m; options=Options(noise=noise), path="results.ser")
 ```
 
-Omitting `qubits` requests the full matrix; the default backend is `:statevector`.
-See the [MPS shadow example](docs/src/examples.md#two-qubit-mps-estimate-versus-the-exact-state)
-for an exact two-qubit reference and error versus shot count. Finite-shot shadow
-estimates need not be positive; MPS truncation is a separate source of error.
+### Step 5 — Quantum Error Correction (ideal & noisy Steane `[[7,1,3]]`)
 
-Parameterized gates accept arithmetic and numeric functions, such as
-`Op("RY(sin(pi/4))", 1)`. Gate strings do not execute Julia code. For custom
-parameterized operations, pass a function directly: `Op("rotation", theta ->
-_RX(theta), 1)`.
-
-## Operation lists and optional routing
-
-`apply(state, ops)` and `apply(ops; backend=...)` execute the supplied list in
-order. Pass `noise=...` for gate noise and `track_measurements=true` to also
-return the mid-circuit measurement record.
-
-`measure(ops, shots; options=Options(noise=noise), backend=...)` prepares
-independent noisy shots and records per-shot mid-circuit outcomes in
-`.mid_measurements`. Repeated sampling of a single noisy state gives statistics
-conditioned on that trajectory. Density-matrix evolution sums noise branches
-and can reuse the resulting ensemble when no explicit mid-circuit measurements
-are present. Readout noise, mitigation, measurement bases, and per-shot Pauli
-twirling are configured through `Options`.
-
-Routing is explicit: `routed = route(ops, layout)` inserts the needed SWAPs and
-returns another operation list. `apply(ops; layout=...)`, `sample`, `measure`,
-and `shadow` also accept an optional `layout` keyword. Without one, the given
-gates are applied directly. Use `get_stats(ops)`, `get_layers(ops)`, and
-`plotq(ops)` for inspection.
-
-Save operations and settings with
-`save_data(ops, measurement; options=options, path="results.ser")`;
-`load_data` returns their `ops`, `options`, `measurement`, and `other` fields.
-
-## Optional packages
-
-`plotq(ops)` automatically groups operations into parallel layers and prints a
-boxed circuit diagram without a plotting dependency.
-`plotqt` provides direct text rendering. For graphical output,
-install and load PyPlot, then select it explicitly:
-
-```julia
-using Pkg
-Pkg.add("PyPlot") # once, in the environment used for plotting
-using BlueTangle, PyPlot
-fig = plotq(ops; backend=:pyplot)
-savefigure(fig, "circuit.png")
-```
-
-All documentation figures can be regenerated from the repository root with
-`julia --project=/path/to/plot-env docs/generate_figures.jl`, using an environment
-containing BlueTangle and PyPlot. The script includes the finite-size MPS
-trajectory experiment and its standard-error bars.
-
-For supported noiseless circuits, install PhasePoly separately and load it to
-enable the optional adapter:
-
-```julia
-using Pkg
-Pkg.add(url="https://github.com/aydindeger/PhasePoly.jl") # optional, once
-using BlueTangle
-import PhasePoly
-state = phasepoly([Op("H", 1), Op("H", 2), Op("CZ", 1, 2), Op("T", 1)])
-expect(state, "X")                     # native compact Pauli calculation
-correlation(state, "X,Z", [1, 2])
-to_state(state)                        # explicitly materialize a sparse vector
-```
-
-The adapter preserves BlueTangle's qubit ordering and global phase. Its cost
-can grow exponentially with interior Hadamards and level-4 phase terms.
-See `?phasepoly` for the supported gate set; unsupported gates and noise raise
-errors.
-
-## Quantum error correction
-
-BlueTangle provides stabilizer-code encoding, logical gates, syndrome
-extraction, and recovery. Built-in constructors include `shor_code()`,
-`steane_code()`, and `reed_muller_code()`. The Steane `[[7,1,3]]` code stores one
-logical qubit in seven physical qubits and corrects any single-qubit Pauli error.
-
-### Correcting a physical error
-
-This example encodes a complex logical state, applies Y to physical qubit 3,
-and recovers the original logical state:
-
+**Ideal encoding and recovery:**
 ```julia
 using BlueTangle, LinearAlgebra
 
 code = steane_code()
 logical = normalize(ComplexF64[1, 0.2 + 0.7im])
-encoded = code.encode(logical)
-damaged = apply(encoded, Op("Y", 3))
+damaged = apply(code.encode(logical), Op("Y", 3))
 corrected = qec_round(code, damaged)
-recovered = code.decode(corrected.state)
-
-@assert abs2(dot(logical, recovered)) ≈ 1
+@assert abs2(dot(logical, code.decode(corrected.state))) ≈ 1
 println("Measured syndrome: ", corrected.syndrome)
 ```
 
-Here encoding, syndrome measurement, and recovery are ideal. `qec_round`
-returns the corrected data and its syndrome, so further logical gates and
-correction rounds can follow. `code_distance(code)` searches for a
-minimum-weight logical Pauli; bounded searches report a lower bound when no
-logical operator has been found.
-
-### Noisy syndrome extraction
-
-For physical circuit noise, `steane_prepare` and `shor_qec_round` use verified
-cat ancillas and repeated syndrome measurements. The following trajectory
-prepares logical zero, applies logical H, corrects the data, and measures
-logical X:
-
+**Noisy physical preparation, Shor syndrome extraction, and logical readout:**
 ```julia
-using BlueTangle
-
-code = steane_code()
 p = 1e-4
 noise = NoiseModel("depolarizing", p)
-prepared = steane_prepare(:zero; noise, prep_error=p, measurement_error=p)
-state = code.apply(prepared.state, "H", 1; noise)
-corrected = shor_qec_round(code, state; noise, prep_error=p, measurement_error=p)
-readout = steane_measure(code, corrected.state; basis=:X, noise, measurement_error=p)
-
-println("Syndrome history: ", corrected.history)
-println("Logical X outcome: ", readout.outcome)  # 0 denotes the +1 eigenvalue
+prepared  = steane_prepare(:zero; noise, prep_error=p, measurement_error=p)
+after_H   = code.apply(prepared.state, "H", 1; noise)
+corrected = shor_qec_round(code, after_H; noise, prep_error=p, measurement_error=p)
+readout   = steane_measure(code, corrected.state; basis=:X, noise, measurement_error=p)
+println("Syndrome history: ", corrected.history, " | Logical X outcome: ", readout.outcome)
 ```
 
-The ideal logical outcome is 0. Each noisy run samples a new trajectory;
-multiple faults can change the logical outcome, and exhausting a syndrome or
-ancilla retry bound raises `QECProtocolFailure`. This example assigns probability
-`p` to gate depolarization per operand, physical zero-preparation errors, and
-measurement-bit flips. Idle noise is excluded.
+Follow the 8-step [QEC learning path (`examples/qec/01`–`08`)](examples/qec/README.md) from an encoded Bell pair to a full noisy 15-to-1 magic-state factory (`steane_distill15`).
 
-Logical T gates use `steane_t` with an encoded magic state. The
-`steane_distill15` factory prepares noisy raw resources and performs encoded
-15-to-1 distillation. The full phase-estimation example makes a fresh factory
-output for every trial and reports accepted, rejected, and aborted work:
+### Step 6 — Hamiltonian Evolution, QML, OpenQASM & Optional Extensions
 
-```sh
-julia --project=. examples/qec/05_noisy_syndrome_cycle.jl
-julia --project=. examples/qec/03_noisy_phase_estimation.jl
-```
-
-`steane_teleport(code, state; block=1)` transfers an encoded qubit to a fresh
-Steane block. The [teleportation example](examples/qec/07_logical_teleportation.jl)
-shows how both Bell readouts locate a physical Y error on the source.
-For a side-by-side run with the same input, follow the
-[Steane and Knill error-correction tutorial](examples/qec/08_steane_vs_knill.md).
-
-The [QEC learning path](examples/qec/README.md) also covers logical Bell pairs,
-fault propagation, code distances, and the distillation protocol. See the
-[QEC documentation](https://deger.xyz/BlueTangle.jl/qec/) for the derivations,
-noise assumptions, resource counts, and MPS accuracy controls.
-
-## Hamiltonian evolution
-
-`hamiltonian_exp` approximates `exp(-im*time*H)`, matching `hamiltonian` and the
-exact `evolve(state, H, time)` helper. It uses a shorter final Trotter step to reach
-the requested time, including when `time` is not an integer multiple of `dt`.
-
-## Quantum Machine Learning
-
-Define a scalar loss and train its parameter vector directly:
-
+**Hamiltonian evolution (exact & Trotter):**
 ```julia
-ops = [Op("RY", _RY, 1)]
-energy(parameters) = real(expect(variational_apply(parameters, ops), gate.Z))
-result = train(energy, [0.3]; iterations=30)
-result.loss, result.parameters, result.history
+terms = [-1.0, "X,X", -0.8, "Z"]
+exact_st = evolve(zero_state(4), hamiltonian(4, terms), 0.6)
+trotter_st = apply(hamiltonian_exp(4, 0.6, terms; dt=0.05, order=2))
 ```
 
-`train` returns the same fields for each optimizer. `variational_apply` accepts
-an `init` state, so one circuit can evaluate many feature inputs. The
-[QML section](https://deger.xyz/BlueTangle.jl/qml/) brings together VQE, regression
-and XOR classification with held-out checks, gradient validation, deterministic
-noise, MPS truncation, and the QML API reference.
+**Quantum Machine Learning (VQE / variational training):**
+```julia
+ansatz = [Op("RY", _RY, 1)]
+energy(p) = real(expect(variational_apply(p, ansatz), gate.Z))
+result = train(energy, [0.3]; iterations=30) # returns (loss, parameters, history)
+```
 
-## Import and export OpenQASM
-
+**OpenQASM 2 import & export:**
 ```julia
 source = """
 OPENQASM 2.0;
 include "qelib1.inc";
 qreg q[2];
 h q[0];
-cx q[0],q[1];
+cx q[0], q[1];
 """
-ops = from_qasm(source; is_file=false)
-state = apply(zero_state(get_N(ops)), ops)
-to_qasm(ops, "bell.qasm")
-restored = from_qasm("bell.qasm"; is_file=true)
-@assert apply(zero_state(get_N(restored)), restored) ≈ state
+qasm_ops = from_qasm(source; is_file=false)
+to_qasm(qasm_ops, "bell.qasm")
+@assert apply(from_qasm("bell.qasm"; is_file=true)) ≈ apply(qasm_ops)
 ```
 
-The importer supports an OpenQASM 2 gate subset, indexed and whole-register
-operands, multiple quantum registers, reset, and measurements. Errors include
-the source line. Custom gate definitions and classical conditions must be
-expanded before import; OpenQASM 3 is not supported. See the
-[OpenQASM guide](https://deger.xyz/BlueTangle.jl/qasm/) for measurement records,
-safe arithmetic, and interoperability limits.
-
-## Constructing operations
-
-`Op` is the common entry point for local gates, conditional measurements,
-channels, and complete-register blocks:
-
+**Optional graphical plotting (`PyPlot`) & `PhasePoly` backend:**
 ```julia
-Op("H", 1)
-Op("MZ", 1; if0="I", if1="X")
-Op(Noise1("bit_flip", 0.1), 1)
-Op("bell block", [Op("H", 1), Op("CX", 1, 2)])
+# With PyPlot installed:
+using PyPlot
+fig = plotq(ops; backend=:pyplot)
+savefigure(fig, "circuit.png")
+
+# With PhasePoly installed (noiseless supported gate set):
+import PhasePoly
+compact = phasepoly([("H", 1), ("H", 2), ("CZ", 1, 2), ("T", 1)])
+expect(compact, "X"), correlation(compact, "X,Z", [1, 2])
 ```
 
-The returned objects retain distinct semantics: a gate, measurement branch,
-Kraus channel, or complete-register transformation. Existing `ifOp`, `OpQC`, and
-`OpF` constructors remain available. A parameterized *local* gate takes a qubit
-index, for example `Op("rotation", theta -> _RX(theta), 1)`; `Op("transform", f)`
-is a function of the whole state.
+---
 
-Noise amplification is explicit: copy an operation list, call
-`cnot_amplifier!`, and measure the resulting circuit. Simulation never adds
-noise-scaling circuits automatically. The [manual folding and extrapolation example](docs/src/examples.md#13-manual-noise-amplification-and-extrapolation)
-states the assumptions behind that workflow.
+## Documentation & Runnable Examples
 
-## Citation 
+| Guide | Topics covered |
+|:--|:--|
+| [Examples](docs/src/examples.md) | 23 step-by-step walkthroughs: operations, plotting, noise, feedback, resets, partial trace, shadows, Trotter, error mitigation, routing, monitored MPS |
+| [Backends](docs/src/backends.md) | Side-by-side comparison and limits of `:statevector`, `:density_matrix`, `:mps`, `:camps`, and `:phasepoly` |
+| [Quantum Machine Learning](docs/src/qml.md) | Trainable gates, VQE, regression, XOR classification, gradient checks, noisy & MPS training |
+| [Quantum Error Correction](docs/src/qec.md) | Stabilizer codes, transversal gates, [noisy Shor/Steane/Knill gadgets](docs/src/fault_tolerance.md), [code distances & 15-to-1 factories](docs/src/magic_factory.md) |
+| [OpenQASM](docs/src/qasm.md) | Importing/exporting OpenQASM 2, registers, measurements, and diagnostics |
+| [Runnable Scripts](examples/README.md) | [`camps_clifford_t.jl`](examples/camps_clifford_t.jl) and the 8-step [QEC learning path (`01`–`08`)](examples/qec/README.md) |
 
-Cite the package as:
+---
 
-```
-Aydin Deger, "BlueTangle.jl: A Noisy and Dynamic Quantum Circuit Simulator", https://github.com/aydindeger/BlueTangle.jl/ (2024).
-```
+## Citation
 
+> Aydin Deger, *"BlueTangle.jl: A Noisy and Dynamic Quantum Circuit Simulator"*, [GitHub repository](https://github.com/aydindeger/BlueTangle.jl) (2024).

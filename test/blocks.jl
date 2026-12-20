@@ -1,3 +1,28 @@
+@testset "Callback storage and block adjoints" begin
+    # Reusing a cached preparation must give the same result on every shot.
+    for cached in (ComplexF64[1, 0], ComplexF64[1 0; 0 0], CAMPSState(1))
+        ops = [OpF("prepare", _ -> cached), Op("X", 1)]
+        for _ in 1:2
+            @test expect(apply(copy(cached), ops), "Z", 1) ≈ -1
+            @test expect(cached, "Z", 1) ≈ 1
+        end
+        if cached isa Vector
+            @test variational_apply(Float64[], ops) ≈ one_state(1)
+            @test cached == [1, 0]
+        end
+    end
+    rho = to_rho(zero_state(1))
+    sparse_only = OpF("sparse", (s::sa.SparseMatrixCSC) -> s)
+    @test apply(rho, [OpF("nested", [sparse_only])]) == rho
+    @test apply(rho, [sparse_only, Op("MZ", 1)]; track_measurements=true) == (rho, [0])
+
+    for block in (OpF("phase", gate.S), OpF("sequence", [Op("H", 1), Op("S", 1)]))
+        @test apply(plus_state(1), [block, block']) ≈ plus_state(1)
+        @test (block')'.name == block.name
+    end
+    @test_throws ArgumentError adjoint(sparse_only)
+end
+
 @testset "Static blocks preserve operation semantics" begin
     damping = NoiseModel(Noise1("amplitude_damping", 1.0), false)
     states = (zero_state(1), zero_state(N_MPS(1)), ComplexF64[1 0; 0 0])

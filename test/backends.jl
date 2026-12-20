@@ -397,3 +397,60 @@ end
     @test random_state(3; backend=:camps, chi=2) isa CAMPSState
     @test_throws ArgumentError random_state(3; backend=:phasepoly)
 end
+
+@testset "API hygiene, large sparse statevector, and uniform expect" begin
+    # Zero method ambiguities across the package
+    @test isempty(Test.detect_ambiguities(BlueTangle))
+
+    # Closure-free property accessors preserve `fields(...)` and callable methods
+    @test :expand in fields(Op("H", 1))
+    @test :born_apply in fields(ifOp("MZ", 1))
+    @test :prob in fields(OpQC("depolarizing", 0.05, 1))
+    @test :apply in fields(OpQC("depolarizing", 0.05, 1))
+    @test :prob in fields(Noise1("depolarizing", 0.05))
+    @test :apply in fields(Noise1("depolarizing", 0.05))
+    @test :check in fields(Layout(ones(Int, 1, 3)))
+    @test :swap in fields(Layout(ones(Int, 1, 3)))
+    sc = steane_code()
+    for fname in (:info, :ops, :apply, :encode, :decode, :syndrome, :correct)
+        @test fname in fields(sc)
+    end
+
+    # Large sparse statevector stays sparse and matches analytical amplitudes (N = 20)
+    psi20 = zero_state(20)
+    out20 = apply(psi20, [Op("H", 1), Op("CX", 1, 20), Op("Z", 20)])
+    @test out20 isa sa.SparseVector
+    @test sa.nnz(out20) == 2
+    @test out20[1] ≈ 1 / sqrt(2)
+    @test out20[(1 << 19) + 2] ≈ -1 / sqrt(2)
+
+    # Consistent expect(state, name, qubit) across all 4 simulation backends
+    ops_check = [Op("RY(0.4)", 1), Op("CX", 1, 2), Op("RX(0.7)", 2)]
+    sv = apply(zero_state(2), ops_check)
+    rho_m = Matrix(apply(to_rho(zero_state(2)), ops_check))
+    rho_s = apply(to_rho(zero_state(2)), ops_check)
+    mps = apply(zero_state(N_MPS(2)), ops_check; cutoff=0.0)
+    cmp = apply(CAMPSState(2), ops_check)
+    for axis in ("X", "Y", "Z"), q in 1:2
+        ref = expect(sv, Op(axis, q))
+        @test expect(sv, axis, q) ≈ ref atol=1e-12
+        @test expect(rho_m, axis, q) ≈ ref atol=1e-12
+        @test expect(rho_s, axis, q) ≈ ref atol=1e-12
+        @test expect(mps, axis, q) ≈ ref atol=1e-12
+        @test expect(cmp, axis, q) ≈ ref atol=1e-12
+    end
+    @test expect(rho_m, "Z") ≈ expect(sv, "Z") atol=1e-12
+    @test expect(rho_s, "Z") ≈ expect(sv, "Z") atol=1e-12
+    @test ([("H", 1), ("CX", 1, 2)] * to_rho(zero_state(2))) ≈ to_rho(apply([("H", 1), ("CX", 1, 2)]))
+
+    # Batch density-matrix apply matches single-op evolution for dense & sparse noisy circuits
+    nm = NoiseModel("depolarizing", 0.04)
+    noisy_ops = [Op("H", 1), Op("CX", 1, 2), Op("RY(0.5)", 2), OpQC("amplitude_damping", 0.1, 1)]
+    rho_init = to_rho(zero_state(2))
+    rho_step = copy(rho_init)
+    for op in noisy_ops
+        rho_step = apply(rho_step, op; noise=nm)
+    end
+    @test apply(rho_init, noisy_ops; noise=nm) ≈ rho_step atol=1e-12
+    @test apply(Matrix(rho_init), noisy_ops; noise=nm) ≈ rho_step atol=1e-12
+end

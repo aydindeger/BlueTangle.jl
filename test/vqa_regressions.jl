@@ -1,3 +1,17 @@
+@testset "Fixed angle expressions and local observable gradients" begin
+    @test only(generate_ansatz_circuit(1, 1, ["RY(pi/4)"])).mat ≈ _RY(pi/4)
+    @test only(EfficientSU2(1, 0, ["RX(sin(pi/4))"])).mat ≈ _RX(sin(pi/4))
+
+    # RY(θ)|0⟩ has Bloch coordinates (sin θ, 0, cos θ).
+    for init in (zero_state(1), to_rho(zero_state(1)), Matrix(to_rho(zero_state(1))))
+        state(θ) = variational_apply([θ], [Op("RY", _RY, 1)]; init=init)
+        @test BlueTangle.ForwardDiff.derivative(θ -> only(expect(state(θ), "Z")), 0.3) ≈ -sin(0.3)
+        @test BlueTangle.ForwardDiff.derivative(θ -> expect(state(θ), "X", 1), 0.3) ≈ cos(0.3)
+    end
+    sparse_state(θ) = apply(zero_state(5), Op("RY", _RY(θ), 1))
+    @test BlueTangle.ForwardDiff.derivative(θ -> expect(sparse_state(θ), "X", 1), 0.3) ≈ cos(0.3)
+end
+
 @testset "Training edge cases and gradient semantics" begin
     given32 = Float32[0.31]
     rotation = QuantumOps[Op("RY", _RY, 1)]

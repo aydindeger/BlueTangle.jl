@@ -17,6 +17,13 @@ function phase_gates!(program, angle, qubits)
     end
 end
 
+const _PHASEPOLY_ALIASES = Dict(
+    "SD" => "Sdg", "TD" => "Tdg", "CSD" => "CSdg", "CTD" => "CTdg", "CNOT" => "CX",
+)
+const _PHASEPOLY_CONTROLLED_1Q = Dict(
+    "X" => "CX", "Z" => "CZ", "S" => "CS", "SD" => "CSdg", "T" => "CT", "TD" => "CTdg",
+)
+
 """
     phasepoly(ops; nqubits=get_N(ops), kwargs...)
 
@@ -42,7 +49,6 @@ function BlueTangle.phasepoly(ops::Vector{<:QuantumOps}; N::Int=get_N(ops),
     nqubits > 0 && nqubits >= get_N(ops) || throw(ArgumentError("nqubits must cover the circuit."))
     program = Tuple{String,Vector{Int}}[]
     global_phase = 1.0 + 0.0im
-    aliases = Dict("SD"=>"Sdg", "TD"=>"Tdg", "CSD"=>"CSdg", "CTD"=>"CTdg", "CNOT"=>"CX")
     for op in ops
         op isa Op && op.type != "🔬" && op.mat isa AbstractMatrix ||
             throw(ArgumentError("PhasePoly accepts only bound unitary gate operations."))
@@ -69,8 +75,7 @@ function BlueTangle.phasepoly(ops::Vector{<:QuantumOps}; N::Int=get_N(ops),
                 if name == "Y"
                     append!(program, [("Sdg",[q]), ("CX",[c,q]), ("S",[q])])
                 else
-                    controlled = Dict("X"=>"CX", "Z"=>"CZ", "S"=>"CS", "SD"=>"CSdg", "T"=>"CT", "TD"=>"CTdg")
-                    push!(program, (controlled[name],[c,q]))
+                    push!(program, (_PHASEPOLY_CONTROLLED_1Q[name],[c,q]))
                 end
             elseif op.q == 2 && name in ("CZ", "CS", "CSD")
                 push!(program, (name == "CZ" ? "CCZ" : name == "CS" ? "CCS" : "CCSdg",[c,q,t]))
@@ -86,7 +91,7 @@ function BlueTangle.phasepoly(ops::Vector{<:QuantumOps}; N::Int=get_N(ops),
         elseif name == "HY"
             append!(program, [("S",[q]), ("H",[q])])
         elseif name in ("H", "X", "Y", "Z", "S", "SD", "T", "TD", "CX", "CNOT", "SWAP", "CZ", "CS", "CSD", "CT", "CTD")
-            push!(program, (get(aliases,name,name), op.q == 1 ? [q] : [q,t]))
+            push!(program, (get(_PHASEPOLY_ALIASES,name,name), op.q == 1 ? [q] : [q,t]))
         else
             throw(ArgumentError("PhasePoly does not support $(op.name)."))
         end

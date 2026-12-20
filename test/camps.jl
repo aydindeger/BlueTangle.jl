@@ -141,6 +141,12 @@ end
     st_v = apply(CAMPSState(2), vop; pars=(0.65,))
     sv_v = apply(zero_state(2), vop; pars=(0.65,))
     @test same_up_to_global_phase(to_state(st_v), sv_v)[1]
+    # Function gates and adjoints have bound matrices but no parseable angle list.
+    for op in (Op("FSIM", _FSIM, 1, 2), Op("FSIM(0.3,0.2)", 1, 2)')
+        ops = [Op("X", 1), op]
+        @test fidelity(apply(CAMPSState(2), ops; pars=(0.3, 0.2)),
+                       apply(zero_state(2), ops; pars=(0.3, 0.2))) ≈ 1
+    end
     st_mul = Op("T", 1) * ([("H", 1), ("CX", 1, 2)] * CAMPSState(2))
     sv_mul = Op("T", 1) * ([("H", 1), ("CX", 1, 2)] * zero_state(2))
     @test same_up_to_global_phase(to_state(st_mul), sv_mul)[1]

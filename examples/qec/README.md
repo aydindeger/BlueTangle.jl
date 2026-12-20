@@ -1,204 +1,77 @@
-# Learning fault-tolerant algorithms with BlueTangle
+# Quantum Error Correction Learning Path
 
-These examples build up from an encoded Bell pair to a complete noisy
-Clifford+T computation with its own magic-state factory. Start with the short
-examples to understand which errors are corrected, which are detected and
-discarded, and which can survive as logical errors. Run the full factory after
-those distinctions are familiar.
+These eight scripts progress step by step from an ideal encoded Bell pair to a full noisy Clifford+T computation powered by a 15-to-1 magic-state factory. Run each script from the repository root (`julia --project=. examples/qec/<file>`). Every script prints its intermediate records and verifies its claims with `@assert`.
 
-Run commands from the repository root. Each script prints its results to the
-terminal and checks its central claims with assertions. They perform local
-simulations and submit no hardware jobs. Julia's first run also compiles the
-package, so it takes longer than later runs.
+## Roadmap (`01` → `08`)
 
-## Suggested order
+| Step | File | Core question | Representation & cost |
+|:--|:--|:--|:--|
+| 1 | [01_logical_bell.jl](01_logical_bell.jl) | How does a physical fault propagate through a transversal CNOT and get corrected? | 14-qubit statevector; fast |
+| 2 | [02_fault_propagation.jl](02_fault_propagation.jl) | Why are transversal Cliffords single-fault tolerant while bare syndrome ancillas are not? | Binary Pauli propagation; instant |
+| 3 | [03_codes_and_distance.jl](03_codes_and_distance.jl) | How do Shor, Steane, and Reed–Muller codes compare, and how is distance checked? | Support search + statevectors ≤ 15q |
+| 4 | [04_noisy_syndrome_cycle.jl](04_noisy_syndrome_cycle.jl) | How do verified Shor cat ancillas and repeated syndromes handle circuit-level noise? | 7 data + 5 Shor ancillas; fast |
+| 5 | [05_logical_teleportation.jl](05_logical_teleportation.jl) | How does Knill logical teleportation repair a physical error while transferring a qubit? | 3 Steane blocks (21q MPS); a few seconds |
+| 6 | [06_steane_vs_knill.jl](06_steane_vs_knill.jl) ([notes](06_steane_vs_knill.md)) | How do Steane (in-place) and Knill (teleportation) recovery use the same syndrome differently? | 2–3 Steane blocks; a few seconds |
+| 7 | [07_distillation_walkthrough.jl](07_distillation_walkthrough.jl) | Why does 15-to-1 distillation reject 1 raw error, fail on 3 aligned errors, and scale as `35p³`? | 6-wire reference circuit + exact formulas; fast |
+| 8 | [08_noisy_phase_estimation.jl](08_noisy_phase_estimation.jl) | How does a complete noisy algorithm distill and consume fresh magic states per shot? | 42-wire entangled MPS (47q peak); slower |
 
-The numbering preserves the existing examples; the learning order is
-**01 → 02 → 04 → 05 → 07 → 08 → 06 → 03**.
+---
 
-| Example | Question it answers | Simulation and cost |
-|:--|:--|:--|
-| [01: Logical Bell pair](01_logical_bell.jl) | Can a propagated physical fault be corrected without losing logical entanglement? | 14-qubit data statevector; ideal encoding and correction |
-| [02: Fault propagation](02_fault_propagation.jl) | Why are transversal gates safe against one gate fault, while a bare syndrome ancilla can be dangerous? | Fast binary Pauli propagation; no large statevector |
-| [04: Codes and distances](04_codes_and_distance.jl) | What distinguishes Shor, Steane, and Reed–Muller codes, and how is distance verified? | Bounded support search and statevectors up to 15 qubits |
-| [05: Noisy syndrome cycle](05_noisy_syndrome_cycle.jl) | How do verified cats and repeated syndromes protect a noisy recovery cycle? | One Steane block plus five Shor ancillas; small statevectors |
-| [07: Logical teleportation](07_logical_teleportation.jl) | How do the two Bell readouts remove a physical source error while transferring a complex logical state? | Three seven-qubit blocks in the joint MPS |
-| [08: Steane vs Knill correction](08_steane_vs_knill.md) | How does the same physical fault lead to an in-place repair or a correction on a fresh receiver? | Two blocks at a time for Steane extraction, three for Knill teleportation |
-| [06: Distillation walkthrough](06_distillation_walkthrough.jl) | Why does 15-to-1 reject one bad raw input but sometimes accept three? | Six-wire physical reference circuit and exact probability formulas |
-| [03: Full factory and phase estimation](03_noisy_phase_estimation.jl) | How does an algorithm obtain and consume a newly distilled resource on every trial? | Up to 42 entangled MPS wires; 47 physical wires including factory ancillas; more expensive |
+## Step-by-step guide
 
-The examples leading up to 03 are standalone calculations. Example 03 simulates many
-physical preparations, gates, checks, retries, and readouts for each logical T.
-Its cost depends on noise, rejected attempts, and MPS entanglement. The physical
-wire count and simulation representation are different quantities: independent
-preparation circuits are simulated separately until their registers interact.
-
-## 1. Encoded Bell pair
-
+### Step 1 — Encoded Bell pair (`01_logical_bell.jl`)
 ```sh
 julia --project=. examples/qec/01_logical_bell.jl
 ```
+Encodes two logical qubits in two Steane blocks (`14` physical qubits), injects `X` on wire 2 before logical `CX`, shows it propagates to `X₂X₉` (still one error per block), corrects both blocks with `steane_decoder`, and continues with logical `S₁, H₂` and a second error/recovery round.
 
-Two Steane blocks store two logical qubits. An X on physical wire 2 propagates
-through a transversal CNOT to `X₂X₉`. There are now two physical errors in the
-whole register, but only one in each block. The blockwise decoder can correct
-both. The printed Bell fidelity and the fidelity after another round of gates
-and correction should be one, up to floating-point error.
-
-Extend `next_gates` to try further Clifford operations after recovery. The
-fault-insertion section explicitly executes H followed by CNOT, so changing
-`logical_circuit` also requires updating that schedule and its predictions.
-Change `fault` and the later Z error to explore propagation; update assertions
-that explicitly predict `X₂X₉` when changing the worked fault. Encoding,
-`qec_round`, and the final decoder are ideal here. Example 05 introduces noisy
-syndrome extraction.
-
-## 2. Fault propagation
-
+### Step 2 — Fault propagation & bare-ancilla hook error (`02_fault_propagation.jl`)
 ```sh
 julia --project=. examples/qec/02_fault_propagation.jl
 ```
+1. Audits all `147` single-gate Pauli faults in transversal `H₁, S₂, CX₁₂` using `propagate_pauli`, `pauli_syndrome`, and `logical_pauli` — `0` logical failures.
+2. Injects one `X` fault on a bare syndrome ancilla and shows it hooks onto data wires 3 and 4, causing a **zero-syndrome logical `X` error** after recovery. This motivates verified cat extraction in Step 4.
 
-The script checks all 147 single gate-location Pauli faults in its short
-transversal Clifford circuit. After ideal blockwise recovery, it finds zero
-logical failures for that finite set. It then puts one X on a bare syndrome
-ancilla after its second data interaction. That error spreads to two remaining
-data wires, and the decoder adds a third X: the residual is a logical X even
-though its syndrome is zero.
-
-Change `logical_circuit` to audit another Clifford circuit, and update the
-expected fault count if the number of physical gates changes. This example
-makes the distinction between **zero syndrome** and **correct logical state**
-concrete. It also motivates the verified-cat circuit in example 05. Its audit
-does not include faulty preparation, readout, or recovery.
-
-## 3. Code comparison and distance
-
+### Step 3 — Codes and distance verification (`03_codes_and_distance.jl`)
 ```sh
-julia --project=. examples/qec/04_codes_and_distance.jl
+julia --project=. examples/qec/03_codes_and_distance.jl
 ```
+Compares `shor_code()` (`[[9,1,3]]`), `steane_code()` (`[[7,1,3]]`), and `reed_muller_code()` (`[[15,1,3]]` with `dX = 7, dZ = 3`), runs both exact and bounded `code_distance` searches, verifies ideal `Y` error recovery, and checks Reed–Muller transversal logical `T`.
 
-The searched distances are Shor `dX=dZ=3`, Steane `dX=dZ=3`, and Reed–Muller
-`dX=7,dZ=3`. Thus all three have `d=3`. The output also lists a
-minimum-weight logical Pauli. A separate search stopped after weight two
-returns `distance=nothing` and `lower_bound=3`, establishing `d≥3` while leaving
-the exact distance undetermined. An arbitrary complex logical input is then
-recovered after one physical Y, and the Reed–Muller transversal logical T is
-checked.
-
-Change `max_weight` or `max_candidates` in `code_distance` to control search
-cost. Inspect `exact`, `lower_bound`, `searched_through`, and `truncated` before
-interpreting a result. `code.d` stores the value supplied to the constructor;
-`code_distance` calculates distance from the stabilizer checks. The search
-cost grows exponentially with code size in general.
-
-Shor's **nine-qubit code** is distinct from Shor's **verified-cat extraction
-method**. The current noisy extraction applies the latter to Steane blocks;
-it does not convert them to the nine-qubit code.
-
-## 4. Noisy syndrome extraction
-
+### Step 4 — Noisy Shor syndrome cycle (`04_noisy_syndrome_cycle.jl`)
 ```sh
-julia --project=. examples/qec/05_noisy_syndrome_cycle.jl
+julia --project=. examples/qec/04_noisy_syndrome_cycle.jl
 ```
+1. Prepares `|+_L⟩` physically (`steane_prepare`), injects `Y₃`, and recovers with `shor_qec_round`.
+2. Flips a single cat-readout bit to show why two consecutive matching syndromes are required before recovery.
+3. Runs a full stochastic cycle (`steane_prepare` → logical `H` → `shor_qec_round` → `steane_measure`) under editable `gate_error`, `prep_error`, and `measurement_error`.
 
-This example first physically prepares logical plus, corrects Y on data wire
-3, and prints the syndrome history. It then deliberately flips one cat
-readout: the first record disagrees with the second, so a third matching
-record is needed before recovery. Finally, a noisy logical-zero preparation,
-transversal H, noisy correction, and decoded X readout form a complete
-Clifford cycle. A changed syndrome record calls for another round;
-`QECProtocolFailure` means the bounded protocol did not finish and is not a
-logical measurement outcome.
-
-The Y₃ record is `[1,0,1,1,0,1]` in this code's check order, repeated twice.
-The deliberate readout fault instead gives `[1,0,0,0,0,0]`, then two all-zero
-records. A syndrome bit of one means a check measured eigenvalue −1; these
-records locate faults without directly measuring the logical amplitudes.
-
-Edit `gate_error`, `prep_error`, and `measurement_error` near the top, each
-initially `5e-4`. The script prints the records needed to follow the cycle.
-The detailed derivation and callback convention
-are in the [noisy-gadget guide](../../docs/src/fault_tolerance.md).
-
-## 5. Logical teleportation and error correction
-
+### Step 5 — Logical teleportation (`05_logical_teleportation.jl`)
 ```sh
-julia --project=. examples/qec/07_logical_teleportation.jl
+julia --project=. examples/qec/05_logical_teleportation.jl
 ```
+Teleports a complex logical state carrying a physical `Y` fault (`steane_teleport`) onto a fresh receiver block. Both the source `X` and sender `Z` Hamming readouts pinpoint the damaged wire while preserving the logical amplitudes.
 
-The source carries a complex logical state and a physical Y error. Its
-phase-flip and bit-flip components appear in the source X and sender Z
-readouts respectively. Vary `fault_site` to see both readouts identify
-the damaged wire. The receiver's decoded fidelity should be one to numerical
-precision in every branch.
-
-Example 08 runs Steane extraction and Knill teleportation on the same damaged
-input. Follow one measurement by hand, then change the input error and compare
-the two surviving blocks. [Walkthrough](08_steane_vs_knill.md) · [Julia example](08_steane_vs_knill.jl)
-
-## 6. Magic-state distillation
-
+### Step 6 — Steane vs. Knill recovery (`06_steane_vs_knill.jl`)
 ```sh
-julia --project=. examples/qec/06_distillation_walkthrough.jl
+julia --project=. examples/qec/06_steane_vs_knill.jl
 ```
+Runs both protocols on the same damaged Steane block. Follow the accompanying [bit-by-bit walkthrough](06_steane_vs_knill.md) to trace the classical parity checks by hand.
 
-The six-wire reference prepares and consumes fifteen physical raw magic
-states. A single deliberately bad raw state makes the first attempt fail;
-its checks are `[0,0,0,1]`. The next clean attempt succeeds, so the count is
-two attempts and 30 raw states. Defects on columns 1, 2, and 3 instead pass
-because their binary labels XOR to zero. The accepted output has a logical Z
-error: some faulty states can pass all four checks.
-
-The final probability table compares the leading `35p³` term with the exact
-conditional output error, acceptance probability, and mean raw-state cost
-`15/P_accept`. These formulas assume independent raw Z errors and perfect
-Clifford operations, with unlimited independent retries for the mean cost.
-Vary the raw error probability to inspect that limit. To study Clifford faults,
-pass a gate-noise model to `distill15`. This unencoded reference is for learning
-and verification. Example 03 uses
-`steane_distill15` to protect the distillation circuit itself.
-
-## 7. Phase estimation with a resource factory
-
+### Step 7 — 15-to-1 magic-state distillation (`07_distillation_walkthrough.jl`)
 ```sh
-julia --project=. examples/qec/03_noisy_phase_estimation.jl
+julia --project=. examples/qec/07_distillation_walkthrough.jl
 ```
+Uses the 6-wire physical reference circuit (`distill15`) to demonstrate:
+1. A clean 15-input run (`syndromes = [0,0,0,0]`).
+2. One defective raw input triggering rejection and retry (`2` attempts, `30` raw states).
+3. Three aligned defects on columns `1, 2, 3` (`0001 ⊕ 0010 ⊕ 0011 = 0000`) slipping past all checks as a logical `Z` error.
+4. Exact acceptance and `35p³` error scaling via `distillation15_statistics`.
 
-Each trial prepares a fresh noisy raw-resource supply, runs encoded 15-to-1
-distillation until acceptance or its retry bound, then prepares computational
-`|+⟩`. The accepted resource implements T; noisy Shor recovery and decoded X
-or Y readout finish the trial. There is no ideal encoded magic input or ideal
-recovery in this operational path.
+### Step 8 — Full noisy factory & phase estimation (`08_noisy_phase_estimation.jl`)
+```sh
+julia --project=. examples/qec/08_noisy_phase_estimation.jl
+```
+Combines every component into a complete noisy Ramsey experiment estimating the `π/4` phase of `T|+⟩`: each trial distills a fresh magic state with `steane_distill15` (42-wire entangled MPS, 47-wire physical peak), prepares `|+_L⟩`, consumes the magic state with `steane_t`, runs `shor_qec_round`, and reads out logical `X` or `Y`. Edit `shots`, error rates, `factory_max_attempts`, and `cutoff` at the top of the script.
 
-For a perfect T, the readout means are `cos(π/4)` and `sin(π/4)`. The script
-estimates those means and then the phase. The default two shots per basis show
-the workflow and produce estimates with large uncertainty. Increase `shots`
-for statistics; each additional shot needs its own complete factory. Probability estimates
-use completed trials, while resource counts include rejected attempts and
-aborted trials. Approximate 95% Wilson intervals describe sampling uncertainty
-of the zero probabilities and remain broad even when both shots agree. They
-do not measure physical-model or MPS truncation error. The attempt records
-show which four-bit checks passed or caused a retry.
-
-The main settings at the top are:
-
-| Setting | Meaning |
-|:--|:--|
-| `shots` | Independent full trials per X or Y basis |
-| `gate_error` | Depolarizing probability per operand after a physical gate |
-| `prep_error` | X probability after a fresh physical zero preparation |
-| `measurement_error` | Probability of a flipped physical measurement bit |
-| `raw_error` | Additional Z probability after each raw physical T |
-| `factory_max_attempts` | Maximum complete factory attempts per trial |
-| `cutoff` | MPS singular-value truncation; numerical accuracy, not physical noise |
-
-The factory runs before the computational data is prepared, giving a physical
-peak of 47 wires. Keeping that extra Steane block alive during distillation
-would raise the count to 54. Idle noise is not inserted implicitly. Reduce
-`cutoff` and check convergence before interpreting quantitative MPS results.
-
-The [factory guide](../../docs/src/magic_factory.md) derives the protocol and
-resource counts and describes the single-fault checks and multi-fault
-simulations. These examples do not establish a threshold or a noisy advantage
-over an unencoded algorithm.
+For derivations and API details, see the QEC documentation: [Overview](../../docs/src/qec.md) · [Noisy gadgets](../../docs/src/fault_tolerance.md) · [Codes & factories](../../docs/src/magic_factory.md).

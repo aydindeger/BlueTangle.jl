@@ -28,16 +28,27 @@
     @test only(apply_twirl(custom)) === custom
     @test !BlueTangle._is_cnot_like(custom)
 
-    # The common sampling path must also leave Toffoli gates intact.
+    # The common sampling path must also leave Toffoli gates intact and twirl ECR gates.
     operations = [Op("H", 1), Op("X", 2), controlled]
     expected = apply(zero_state(3), operations)
     twirled_ops = BlueTangle._execution_ops(operations, Options(twirl=true))
     @test apply(twirled_ops; backend=:density_matrix) ≈ expected * expected'
     result = measure(operations, 400; options=Options(twirl=true), backend=:density_matrix)
     @test result.expect ≈ expect(expected, "Z") atol=0.15
+
+    ecr_circuit = [Op("H", 1), Op("ECR", 1, 2), Op("RY(0.3)", 2)]
+    ecr_twirled = BlueTangle._execution_ops(ecr_circuit, Options(twirl=true))
+    @test length(ecr_twirled) == length(ecr_circuit) + 4
+    @test apply(ecr_twirled; backend=:density_matrix) ≈ apply(ecr_circuit; backend=:density_matrix)
 end
 
 @testset "Conservative ideal gate cancellation" begin
+    # optimize_simple must not mutate caller's layer vectors
+    orig_layers = get_layers([Op("X", 1), Op("X", 1), Op("H", 2)])
+    snapshot = [copy(l) for l in orig_layers]
+    opt_layers = optimize_simple(orig_layers)
+    @test length.(orig_layers) == length.(snapshot)
+    @test length(opt_layers) == 1 && only(only(opt_layers)).name == "H"
     for name in ("X", "Y", "Z", "H")
         @test isempty(get_optimized_layers([Op(name, 1), Op(name, 1)]))
     end
