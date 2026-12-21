@@ -14,7 +14,7 @@ julia --project=. examples/<path>
 
 ## Quantum Error Correction Track ([`examples/qec/`](qec/README.md))
 
-Follow the numbered scripts in order from an ideal encoded Bell pair up to a noisy 15-to-1 magic-state factory:
+Steps 1–8 progress from an ideal encoded Bell pair to a noisy 15-to-1 magic-state factory. Step 9 is a standalone experiment with the `[[8,3,2]]` colour code.
 
 | Step | Script | Topic |
 |:--|:--|:--|
@@ -26,3 +26,4 @@ Follow the numbered scripts in order from an ideal encoded Bell pair up to a noi
 | 6 | [qec/06_steane_vs_knill.jl](qec/06_steane_vs_knill.jl) ([walkthrough](qec/06_steane_vs_knill.md)) | Side-by-side Steane in-place recovery vs. Knill teleportation on the same damaged qubit |
 | 7 | [qec/07_distillation_walkthrough.jl](qec/07_distillation_walkthrough.jl) | 6-wire 15-to-1 magic-state distillation: single-defect rejection, triple-defect failure, and `35p³` scaling |
 | 8 | [qec/08_noisy_phase_estimation.jl](qec/08_noisy_phase_estimation.jl) | Full noisy encoded factory (`steane_distill15`) → logical `T` injection → Shor recovery → Ramsey phase estimation |
+| 9 | [qec/09_one_bit_adder.jl](qec/09_one_bit_adder.jl) | One-bit addition with a transversal logical CCZ, flagged readout, and a comparison of bare and postselected arithmetic errors |

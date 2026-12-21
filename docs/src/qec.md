@@ -2,7 +2,7 @@
 
 A stabilizer code stores logical qubits in the simultaneous `+1` eigenspace of commuting Pauli generators. Physical errors flip generator eigenvalues without collapsing the encoded state; measuring the resulting **syndrome** identifies a recovery operation.
 
-BlueTangle organizes QEC into three progressive guides (plus an 8-step [runnable QEC learning path](https://github.com/aydindeger/BlueTangle.jl/blob/main/examples/qec/README.md) in `examples/qec/01`–`08`):
+BlueTangle has a [runnable QEC learning path](https://github.com/aydindeger/BlueTangle.jl/blob/main/examples/qec/README.md) and three guides.
 
 1. **Overview & encoded algorithms** (this page): stabilizer codes, transversal logical gates, ideal `qec_round`, and multi-backend QEC.
 2. **[Noisy fault-tolerant gadgets](fault_tolerance.md):** verified Shor cat extraction, Steane vs. Knill recovery, logical teleportation, and logical `T` consumption.

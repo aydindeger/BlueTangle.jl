@@ -1,8 +1,8 @@
 # Quantum Error Correction Learning Path
 
-These eight scripts progress step by step from an ideal encoded Bell pair to a full noisy Clifford+T computation powered by a 15-to-1 magic-state factory. Run each script from the repository root (`julia --project=. examples/qec/<file>`). Every script prints its intermediate records and verifies its claims with `@assert`.
+Steps 1–8 progress from an ideal encoded Bell pair to a noisy Clifford+T computation powered by a 15-to-1 magic-state factory. Step 9 is a standalone colour-code experiment. Run each script from the repository root (`julia --project=. examples/qec/<file>`). Every script prints its intermediate records and verifies its claims with `@assert`.
 
-## Roadmap (`01` → `08`)
+## Roadmap (`01` → `09`)
 
 | Step | File | Core question | Representation & cost |
 |:--|:--|:--|:--|
@@ -14,6 +14,7 @@ These eight scripts progress step by step from an ideal encoded Bell pair to a f
 | 6 | [06_steane_vs_knill.jl](06_steane_vs_knill.jl) ([notes](06_steane_vs_knill.md)) | How do Steane (in-place) and Knill (teleportation) recovery use the same syndrome differently? | 2–3 Steane blocks; a few seconds |
 | 7 | [07_distillation_walkthrough.jl](07_distillation_walkthrough.jl) | Why does 15-to-1 distillation reject 1 raw error, fail on 3 aligned errors, and scale as `35p³`? | 6-wire reference circuit + exact formulas; fast |
 | 8 | [08_noisy_phase_estimation.jl](08_noisy_phase_estimation.jl) | How does a complete noisy algorithm distill and consume fresh magic states per shot? | 42-wire entangled MPS (47q peak); slower |
+| 9 | [09_one_bit_adder.jl](09_one_bit_adder.jl) | How does the `[[8,3,2]]` colour code detect errors in one-bit addition? | 8 data qubits and 2 reusable ancillas, statevector |
 
 ---
 
@@ -74,4 +75,25 @@ julia --project=. examples/qec/08_noisy_phase_estimation.jl
 ```
 Combines every component into a complete noisy Ramsey experiment estimating the `π/4` phase of `T|+⟩`: each trial distills a fresh magic state with `steane_distill15` (42-wire entangled MPS, 47-wire physical peak), prepares `|+_L⟩`, consumes the magic state with `steane_t`, runs `shor_qec_round`, and reads out logical `X` or `Y`. Edit `shots`, error rates, `factory_max_attempts`, and `cutoff` at the top of the script.
 
-For derivations and API details, see the QEC documentation: [Overview](../../docs/src/qec.md) · [Noisy gadgets](../../docs/src/fault_tolerance.md) · [Codes & factories](../../docs/src/magic_factory.md).
+### Step 9 — One-bit addition with the `[[8,3,2]]` colour code (`09_one_bit_adder.jl`)
+```sh
+julia --project=. examples/qec/09_one_bit_adder.jl
+```
+
+The script follows [Wang et al., Fig. 1A–D](https://pmc.ncbi.nlm.nih.gov/articles/PMC11259164/#F1). It checks the reversible adder on all four inputs, then adds them in superposition with the logical, bare and encoded circuits. Read each output as `(a, low bit, carry)`. For example, `101` gives a sum of `2 × 1 + 0 = 2` for `1 + 1`. Each of `000`, `010`, `110` and `101` has ideal probability 1/4.
+
+The encoded circuit applies a logical CCZ with eight physical `T` or `TD` gates. It reads the carry on two opposite faces and rejects shots when the readings disagree, a preparation check fails, the flag fires or the final Z parity is odd. The script reports both the fraction kept and how often the accepted sum is impossible for the observed `a`. Edit `shots`, `cx_error` and `readout_error` at the top to change the illustrative simulation.
+
+A separate exact check inserts `X₆Y₀` just after CNOT `6→0` using the figure's wire labels. Both carry readings can flip together. The acceptance probability is 1/2, and every accepted sum is impossible. The noisy trials use the unmodified circuit with independent errors on the two CNOT operands.
+
+To inspect all four circuits in the Julia REPL, run the following from the repository root. In panel D, `u` and `v` label the two reused ancillas.
+
+```julia
+include("examples/qec/09_one_bit_adder.jl")
+plotq(adder; labels=["a", "b", "0"])
+plotq(logical; labels=fill("+", 3))
+plotq(bare)
+plotq(encoded; labels=[string.(0:7); "u"; "v"], fold=110)
+```
+
+For derivations and API details, see [Overview](../../docs/src/qec.md) · [Noisy gadgets](../../docs/src/fault_tolerance.md) · [Codes & factories](../../docs/src/magic_factory.md).

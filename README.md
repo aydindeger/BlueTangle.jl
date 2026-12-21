@@ -138,7 +138,7 @@ readout   = steane_measure(code, corrected.state; basis=:X, noise, measurement_e
 println("Syndrome history: ", corrected.history, " | Logical X outcome: ", readout.outcome)
 ```
 
-Follow the 8-step [QEC learning path (`examples/qec/01`–`08`)](examples/qec/README.md) from an encoded Bell pair to a full noisy 15-to-1 magic-state factory (`steane_distill15`).
+The [QEC learning path](examples/qec/README.md) covers encoded Bell pairs, a noisy 15-to-1 magic-state factory (`steane_distill15`), and [one-bit addition with the `[[8,3,2]]` colour code](examples/qec/09_one_bit_adder.jl).
 
 ### Step 6 — Hamiltonian Evolution, QML, OpenQASM & Optional Extensions
 
@@ -194,7 +194,7 @@ expect(compact, "X"), correlation(compact, "X,Z", [1, 2])
 | [Quantum Machine Learning](docs/src/qml.md) | Trainable gates, VQE, regression, XOR classification, gradient checks, noisy & MPS training |
 | [Quantum Error Correction](docs/src/qec.md) | Stabilizer codes, transversal gates, [noisy Shor/Steane/Knill gadgets](docs/src/fault_tolerance.md), [code distances & 15-to-1 factories](docs/src/magic_factory.md) |
 | [OpenQASM](docs/src/qasm.md) | Importing/exporting OpenQASM 2, registers, measurements, and diagnostics |
-| [Runnable Scripts](examples/README.md) | [`camps_clifford_t.jl`](examples/camps_clifford_t.jl) and the 8-step [QEC learning path (`01`–`08`)](examples/qec/README.md) |
+| [Runnable Scripts](examples/README.md) | [`camps_clifford_t.jl`](examples/camps_clifford_t.jl) and the [QEC learning path (`01`–`09`)](examples/qec/README.md) |
 
 ---
 
