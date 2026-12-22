@@ -57,6 +57,7 @@ include("qec/round.jl")
 include("qec/faults.jl")
 include("qec/distance.jl")
 include("qec/shor.jl")
+include("qec/flag.jl")
 include("qec/steane_gadgets.jl")
 include("qec/distillation.jl")
 include("qec/factory.jl")
@@ -121,6 +122,7 @@ export encoding_circuit_from_generator, physical_ops, qec_state_prep, reduce_and
 export steane_code, steane_decoder, shor_code, reed_muller_code, code_distance
 export qec_round, pauli_syndrome, propagate_pauli, logical_pauli
 export shor_syndrome_circuit, shor_qec_round
+export steane_flag_circuit, steane_flag_round
 export steane_prepare, steane_readout, steane_measure, steane_t, steane_teleport
 export raw_magic_state, distill15, distillation15_supports, distillation15_statistics
 export steane_raw_magic, steane_distill15

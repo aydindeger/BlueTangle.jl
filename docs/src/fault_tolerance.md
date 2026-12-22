@@ -1,6 +1,6 @@
 # Noisy Fault-Tolerant Gadgets
 
-This guide moves from ideal projections (`qec_round`) to **circuit-level physical gadgets** on the distance-3 Steane `[[7,1,3]]` code: verified Shor cat extraction, physical `|0_L⟩`/`|+_L⟩` preparation, Hamming-decoded logical readout, Steane vs. Knill recovery, logical teleportation, and logical `T`/`T†` magic-state consumption.
+This guide moves from ideal projections (`qec_round`) to **circuit-level physical gadgets** on the distance-3 Steane `[[7,1,3]]` code: verified Shor cat extraction, two-ancilla flagged recovery, physical `|0_L⟩`/`|+_L⟩` preparation, Hamming-decoded logical readout, Steane vs. Knill recovery, logical teleportation, and logical `T`/`T†` magic-state consumption.
 
 All gadgets share a single physical noise interface:
 
@@ -46,6 +46,18 @@ Run the interactive noisy cycle walkthrough:
 ```sh
 julia --project=. examples/qec/04_noisy_syndrome_cycle.jl
 ```
+
+### Flagged recovery with two ancillas
+
+For a single Steane block, `steane_flag_round` measures all three X and three Z stabilizers. Each measurement uses a syndrome ancilla and a flag that warns of correlated data errors. Any nonzero result triggers one complete unflagged repeat. The decoder uses the fresh syndrome and the identity of the flagged check to select a physical Pauli recovery. The block stays available for further gates.
+
+```@example noisy_qec
+r = steane_flag_round(damaged)
+@assert r.repeated && abs2(dot(logical, code.decode(r.state))) ≈ 1
+(r.first_syndrome, r.flags, r.syndrome, [(op.name, op.qubit) for op in r.recovery])
+```
+
+With a clean input and at most one circuit fault, a repeat can only be triggered once the fault has occurred. With one incoming error and ideal extraction, the repeated syndrome identifies that error. In a noisy simulation the repeat and physical recovery gates can also fail. [Example 10](https://github.com/aydindeger/BlueTangle.jl/blob/main/examples/qec/10_steane_flag_tomography.jl) compares both paths immediately before destructive tomography.
 
 ---
 
@@ -164,6 +176,8 @@ Each trial distills a fresh magic state (47-wire physical peak, 42-wire entangle
 ```@docs
 shor_qec_round
 shor_syndrome_circuit
+steane_flag_round
+steane_flag_circuit
 steane_prepare
 steane_teleport
 steane_t

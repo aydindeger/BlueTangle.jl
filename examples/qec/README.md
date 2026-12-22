@@ -1,8 +1,8 @@
 # Quantum Error Correction Learning Path
 
-Steps 1–8 progress from an ideal encoded Bell pair to a noisy Clifford+T computation powered by a 15-to-1 magic-state factory. Step 9 is a standalone colour-code experiment. Run each script from the repository root (`julia --project=. examples/qec/<file>`). Every script prints its intermediate records and verifies its claims with `@assert`.
+Steps 1–8 progress from an ideal encoded Bell pair to a noisy Clifford+T computation powered by a 15-to-1 magic-state factory. Steps 9–11 cover colour-code arithmetic, Steane tomography and the spacing of correction rounds. Run each script from the repository root (`julia --project=. examples/qec/<file>`). Every script prints its intermediate records and verifies its claims with `@assert`.
 
-## Roadmap (`01` → `09`)
+## Roadmap (`01` → `11`)
 
 | Step | File | Core question | Representation & cost |
 |:--|:--|:--|:--|
@@ -15,6 +15,8 @@ Steps 1–8 progress from an ideal encoded Bell pair to a noisy Clifford+T compu
 | 7 | [07_distillation_walkthrough.jl](07_distillation_walkthrough.jl) | Why does 15-to-1 distillation reject 1 raw error, fail on 3 aligned errors, and scale as `35p³`? | 6-wire reference circuit + exact formulas; fast |
 | 8 | [08_noisy_phase_estimation.jl](08_noisy_phase_estimation.jl) | How does a complete noisy algorithm distill and consume fresh magic states per shot? | 42-wire entangled MPS (47q peak); slower |
 | 9 | [09_one_bit_adder.jl](09_one_bit_adder.jl) | How does the `[[8,3,2]]` colour code detect errors in one-bit addition? | 8 data qubits and 2 reusable ancillas, statevector |
+| 10 | [10_steane_flag_tomography.jl](10_steane_flag_tomography.jl) | What changes when we correct a live Steane block between a logical S and tomography? | 7 data qubits, 1 syndrome ancilla and 1 flag, statevector and density matrix |
+| 11 | [11_steane_depth.jl](11_steane_depth.jl) | How many logical gates justify a flagged round, and where should it go? | Exact probabilities over 256 Pauli classes |
 
 ---
 
@@ -94,6 +96,127 @@ plotq(adder; labels=["a", "b", "0"])
 plotq(logical; labels=fill("+", 3))
 plotq(bare)
 plotq(encoded; labels=[string.(0:7); "u"; "v"], fold=110)
+```
+
+### Step 10 — Flagged Steane preparation, error correction and tomography
+
+```sh
+julia --project=. examples/qec/10_steane_flag_tomography.jl
+```
+
+The logical phase gate takes `|+_L⟩` to `(|0_L⟩ + i|1_L⟩)/√2`. Measuring only in Z would miss the phase change. The ideal Bloch vector moves from `(1, 0, 0)` to `(0, 1, 0)`, so the Y measurement tells us whether the phase has the right sign.
+
+**Prepare and verify.** Starting with nine zeros, four Hadamards and nine CNOTs put data wires 1–7 into an equal superposition of all 16 Hamming codewords. This is `|+_L⟩`. Wire 8 checks its known logical X eigenvalue using `X₂X₃X₅`. For example, a Z on wire 4 after `CX(2,4)` spreads to `Z₃Z₄`, which flips this check because the operators overlap only on wire 3.
+
+Wire 8 then measures the three Z parities on `1234`, `1256` and `1357`. Wire 9 protects each measurement using the [Chao–Reichardt flag circuit](https://arxiv.org/abs/1705.02329). The last check is shown below. Each ● controls a CNOT targeting ⊕.
+
+```text
+data 1       ───●──────────────────────────────────────
+                │
+data 3       ───┼───────────●──────────────────────────
+                │           │
+data 5       ───┼───────────┼─────●────────────────────
+                │           │     │
+data 7       ───┼───────────┼─────┼───────────●────────
+                │           │     │           │
+syndrome |0⟩ ───⊕─────⊕─────⊕─────⊕─────⊕─────⊕──[MZ]──
+                      │                 │
+flag     |0⟩ ─[H]─────●─────────────────●───[H]──[MZ]──
+```
+
+The two flag CNOTs cancel in a clean run. Inject a Z on the syndrome wire just after the CNOT from data wire 3. It propagates back to controls 5, 9 and 7. The syndrome still reads zero, but the final Hadamard on wire 9 turns its phase error into a one. The script checks that ignoring this flag would reverse the decoded Y result. **Keep a block only when all seven verification bits are zero.**
+
+**Apply one gate and compare two paths.** BlueTangle implements `S_L` with seven physical `S†` gates. From the same simulated state immediately after this gate, one path goes directly to readout. The other passes through `steane_flag_round` before any basis rotation.
+
+1. With fresh ancillas for each check, measure X on `1234`, `1256`, `1357`, then Z on the same supports. For an X check, wire 8 starts in `|+⟩` and controls CNOTs to the data and the flag. Read wire 8 in X and wire 9 in Z. The Z checks use the circuit above.
+2. If all twelve recorded bits are zero, continue. Otherwise measure all six checks again without flags. This gives a fresh syndrome even if a fault occurred halfway through the first sweep. Keep every block that passed preparation.
+3. Use the X checks to locate Z errors and the Z checks to locate X errors. A flag can change which correction matches the syndrome. For example, the fault illustrated above on the last Z check leaves `Z₅Z₇`. The new X syndrome `010` also fits `Z₆`. Flag 6 selects the pair, so the circuit applies physical `Z₅` and `Z₇` before readout. If several flags fire, the decoder uses the first, outside the single-fault guarantee.
+
+**Measure.** Prepare fresh blocks for each setting. Each path uses the same transversal basis rotations and classical decoder.
+
+| Observable | Logical rotation before measuring all seven wires in Z | Ideal mean |
+|:--|:--|--:|
+| X | H | 0 |
+| Y | S† followed by H | +1 |
+| Z | None | 0 |
+
+For example, the word `0010000` fails checks `1234` and `1357`. Only wire 3 belongs to both of these and is absent from `1256`. Thus `steane_readout` uses syndrome `101` to restore `0000000`. Its even parity contributes +1. An odd corrected parity contributes −1.
+
+**Reconstruct the state.** Average these signs separately to obtain `(x, y, z)`. The script prints the measured means and reconstructs `ρ_L = (I + xX + yY + zZ)/2`. If sampling pushes the vector outside the unit ball, it rescales it to unit length first. The reported fidelity describes the accepted ensemble. The script prints acceptance separately for each basis.
+
+Edit `shots` in the script. Examples 10 and 11 share `gate_error`, `readout_error` and the preparation circuit in [steane_flag_prep.jl](steane_flag_prep.jl). The final checks insert one fault at a time. During preparation, each accepted state must agree with the ideal state up to a single-qubit Pauli and a global phase. During the logical gate and readout, the decoded means must remain unchanged. Multiple faults can still cause logical errors.
+
+#### Full circuits
+
+Open the [X circuit](../../docs/src/assets/figs/steane_flag_X.png), [Y circuit](../../docs/src/assets/figs/steane_flag_Y.png) or [Z circuit](../../docs/src/assets/figs/steane_flag_Z.png). These diagrams show direct readout. To see the inserted gates, plot `ec_circuits` for a clean round or `hook_circuits` for the injected fault, repeat and recovery. Each drawing shows one realized path through the adaptive circuit.
+
+```julia
+include("examples/qec/10_steane_flag_tomography.jl")
+for path in (circuits, ec_circuits, hook_circuits), (basis, layers) in pairs(path)
+    println("Logical $basis tomography")
+    plotq(layers; labels=wire_labels, fold=110)
+end
+
+# Optional graphical rendering with PyPlot
+using PyPlot
+for (basis, layers) in pairs(ec_circuits)
+    fig = plotq(layers; labels=wire_labels, backend=:pyplot, fold=38, show=false)
+    savefigure(fig, "steane_$basis.png")
+end
+```
+
+In the Y circuit, the seven physical `S†` gates implement the logical operation. The following seven physical `S` gates start the Y measurement. Although the phases cancel ideally, each gate can fail, so the noisy comparison retains both layers.
+
+#### How much does the flag help?
+
+For the target `|+i_L⟩`, a decoded Y result of −1 is an error. The ideal X and Z outcomes are evenly split. For direct readout, the final density-matrix calculation sums over noise and measurement outcomes, including the chance of misreading an ancilla. It computes the probability of a wrong Y result among accepted shots without finite-shot uncertainty.
+
+| Implementation | Preparations kept | Wrong Y among those kept |
+|:--|--:|--:|
+| Bare qubit, H → S → S† → H → measure Z | 100% | 0.72908% |
+| Steane encoder with decoded readout | 100% | 0.55653% |
+| Same encoder with X and Z checks, flag wire removed | 92.652% | 0.38029% |
+| Flagged Steane | 89.209% | 0.19211% |
+
+These are simulated probabilities with independent 0.2% depolarizing noise per gate operand and 0.2% readout flips per bit. Initialization and resets are ideal. All three encoded circuits use the same seven-bit decoder. Adding the flag almost halves the remaining error, at a cost of about 3.44 percentage points in acceptance. Relative to the bare qubit, flagged preparation followed by direct readout reduces error by a factor of 3.80. This comparison includes noisy readout and averages 1.12 preparation attempts per accepted block.
+
+#### Does a round right before measurement help?
+
+At these noise rates the added round **increases** the conditional wrong-Y rate from about **0.19% to 1.09%**. The round has 36 extra CNOTs and 12 extra ancilla measurements even when every check passes. A repeat adds another 24 CNOTs and six measurements. The final decoder already handles one flipped bit for free. A live recovery can be useful when the block must survive for more gates, a different experiment.
+
+The default 1,000 trials per basis are a tomography demonstration. To resolve rare wrong signs, run a larger Y-only comparison after including the example. Both simulated paths share the accepted preparation and noisy logical gate. Repeats and corrections use the same noise model and never reduce acceptance.
+
+```julia
+tomography(prepare, reset_pair, logical_s, (Y=readouts.Y,), 100_000, noise, readout_error)
+```
+
+### Step 11 — How often should we correct the Steane block?
+
+```sh
+julia --project=. examples/qec/11_steane_depth.jl
+```
+
+Starting from the same verified `|+_L⟩`, repeat the transversal logical S without cancelling any gates. Depth counts logical S layers. Include the noise on preparation, extraction, any repeat and recovery, rotations and readout. A depth of 0, 1, 2 or 3 modulo 4 gives a +X, +Y, −X or −Y target. The error is the probability of the wrong decoded sign for that target among accepted blocks.
+
+[![Steane error vs depth and recovery interval](../../docs/src/assets/figs/steane_depth.png)](../../docs/src/assets/figs/steane_depth.png)
+
+At the default 0.2% rates, **29 gates** is the first depth where one interior round helps. Apply it after gate 12. The error falls from 3.44364% to 3.40323%. A round after the last gate alone and recovery after every gate are both worse than direct readout throughout depths 1–300.
+
+For 100 gates, the best fixed interval is 20. Recover after gates 20, 40, 60 and 80, then use the usual final decoder. The error falls from 17.60% to 12.44%. The preferred spacing depends on circuit length and the logical state at each check.
+
+The calculation propagates single-location Pauli faults through the actual Clifford gates with `propagate_pauli` and combines their probabilities by XOR, including simultaneous faults. Each X or Z error pattern needs only its parity and three Hamming checks. The eight bits together label 256 classes. For an incoming error, the ideal stabilizers preserve that error and shift the recorded syndrome. The script sums the branches with and without a repeat, applying the same flag-aware decoder as `steane_flag_round`. No sampling is needed.
+
+After including the script, `scan.one[d,k]` gives the error for one round after gate `k` and `scan.periodic[d,k]` for rounds after each multiple of `k` strictly below `d`. Use `1 ≤ k < d`. Here is a compact plot with the optional PyPlot backend.
+
+```julia
+using PyPlot
+include("examples/qec/11_steane_depth.jl")
+plot(1:max_depth, 100 .* scan.direct, label="No live correction")
+plot(2:max_depth, 100 .* best_one[2:end], label="Best single interior round")
+plot(1:max_depth, 100 .* fixed, label="Every $interval gates, omit final round")
+xlabel("Logical S gates")
+ylabel("Wrong decoded sign (%)")
+legend()
 ```
 
 For derivations and API details, see [Overview](../../docs/src/qec.md) · [Noisy gadgets](../../docs/src/fault_tolerance.md) · [Codes & factories](../../docs/src/magic_factory.md).
