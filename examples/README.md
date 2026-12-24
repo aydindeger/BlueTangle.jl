@@ -14,7 +14,7 @@ julia --project=. examples/<path>
 
 ## Quantum Error Correction Track ([`examples/qec/`](qec/README.md))
 
-Steps 1–8 progress from an ideal encoded Bell pair to a noisy 15-to-1 magic-state factory. Steps 9–11 cover colour-code arithmetic, Steane tomography and when to correct a live block.
+Steps 1–8 progress from an ideal encoded Bell pair to a noisy 15-to-1 magic-state factory. Steps 9–12 cover colour-code arithmetic, Steane tomography, when to correct a live block, and minimal-ancilla Steane state preparation.
 
 | Step | Script | Topic |
 |:--|:--|:--|
@@ -29,3 +29,4 @@ Steps 1–8 progress from an ideal encoded Bell pair to a noisy 15-to-1 magic-st
 | 9 | [qec/09_one_bit_adder.jl](qec/09_one_bit_adder.jl) | One-bit addition with a transversal logical CCZ, flagged readout, and a comparison of bare and postselected arithmetic errors |
 | 10 | [qec/10_steane_flag_tomography.jl](qec/10_steane_flag_tomography.jl) | Flagged Steane preparation, logical S and X, Y, Z tomography with and without a live flagged recovery round |
 | 11 | [qec/11_steane_depth.jl](qec/11_steane_depth.jl) | Logical error vs circuit depth for one or repeated flagged correction rounds |
+| 12 | [qec/12_goto_steane_prep.jl](qec/12_goto_steane_prep.jl) | Goto's minimal-ancilla Steane `\|0_L⟩` (1 ancilla) and `\|H_L⟩` (2 Bell ancillas + ED) preparation, logical `R_Y(π/4)`, fault audits, and resource scaling |

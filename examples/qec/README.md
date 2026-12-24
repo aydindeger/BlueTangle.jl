@@ -1,8 +1,8 @@
 # Quantum Error Correction Learning Path
 
-Steps 1–8 progress from an ideal encoded Bell pair to a noisy Clifford+T computation powered by a 15-to-1 magic-state factory. Steps 9–11 cover colour-code arithmetic, Steane tomography and the spacing of correction rounds. Run each script from the repository root (`julia --project=. examples/qec/<file>`). Every script prints its intermediate records and verifies its claims with `@assert`.
+Steps 1–8 progress from an ideal encoded Bell pair to a noisy Clifford+T computation powered by a 15-to-1 magic-state factory. Steps 9–12 cover colour-code arithmetic, Steane tomography, the spacing of correction rounds, and minimal-ancilla Steane state preparation. Run each script from the repository root (`julia --project=. examples/qec/<file>`). Every script prints its intermediate records and verifies its claims with `@assert`.
 
-## Roadmap (`01` → `11`)
+## Roadmap (`01` → `12`)
 
 | Step | File | Core question | Representation & cost |
 |:--|:--|:--|:--|
@@ -17,6 +17,7 @@ Steps 1–8 progress from an ideal encoded Bell pair to a noisy Clifford+T compu
 | 9 | [09_one_bit_adder.jl](09_one_bit_adder.jl) | How does the `[[8,3,2]]` colour code detect errors in one-bit addition? | 8 data qubits and 2 reusable ancillas, statevector |
 | 10 | [10_steane_flag_tomography.jl](10_steane_flag_tomography.jl) | What changes when we correct a live Steane block between a logical S and tomography? | 7 data qubits, 1 syndrome ancilla and 1 flag, statevector and density matrix |
 | 11 | [11_steane_depth.jl](11_steane_depth.jl) | How many logical gates justify a flagged round, and where should it go? | Exact probabilities over 256 Pauli classes |
+| 12 | [12_goto_steane_prep.jl](12_goto_steane_prep.jl) | How few ancillas suffice for fault-tolerant Steane `\|0_L⟩` and `\|H_L⟩` preparation? | 8–14q statevectors, 256 Pauli classes, exact ED projection |
 
 ---
 
@@ -217,6 +218,37 @@ plot(1:max_depth, 100 .* fixed, label="Every $interval gates, omit final round")
 xlabel("Logical S gates")
 ylabel("Wrong decoded sign (%)")
 legend()
+```
+
+### Step 12 — Minimal-ancilla fault-tolerant Steane state preparation (`12_goto_steane_prep.jl`)
+
+```sh
+julia --project=. examples/qec/12_goto_steane_prep.jl
+```
+
+Implements [Goto, *Scientific Reports* 6, 19578 (2016), Figs. 1–5](https://pmc.ncbi.nlm.nih.gov/articles/PMC4728394/), using the paper's Steane wire ordering (`IIIXXXX`, `XXIIXXI`, `XIXIXIX` and the corresponding Z checks; swapping `(1,2,3) ↔ (5,6,7)` recovers `steane_code()`).
+
+**Single-ancilla `|0_L⟩` preparation (Fig. 1).** All three variants begin with the 8-CNOT Paetznick–Reichardt encoder. After the first six CNOTs, the intermediate stabilizers make every two-qubit error from those gates equivalent to a single-qubit error; only the last two CNOTs can create uncorrectable weight-2 `X` errors. Measuring just one stabilizer `ZIIIIZZ` with a single physical ancilla (Fig. 1c, 8 qubits total) detects every dangerous weight-2 `X` fault, while any correlated `Z` error back-propagated from the ancilla is degenerate with a single-qubit `Z` error on `|0_L⟩` and harmless under independent CSS decoding. Exhaustive single two-qubit Pauli fault audits verify:
+
+| Method | Qubits | CNOTs | Rejected | Accepted & correctable | Uncorrectable |
+|:--|--:|--:|--:|--:|--:|
+| Bare 8-CNOT encoder | 7 | 8 | 0 | 92 | 28 |
+| Fig. 1a (4 physical ancillas) | 11 | 21 | 212 | 103 | 0 |
+| Fig. 1b (logical `\|0_L⟩` ancilla) | 14 | 23 | 224 | 121 | 0 |
+| Fig. 1c (1 physical ancilla, Goto) | 8 | 11 | 88 | 77 | 0 |
+
+**Logical CNOT benchmark (Fig. 2).** Under Goto's symmetric 15-Pauli two-qubit depolarizing model (`pe/15` per nonidentity pair, ideal single-qubit operations), the script cross-checks an exact 256-class Pauli channel against 8-qubit density-matrix evolution for Fig. 1c and simulates 10 repeated logical CNOTs with Knill error-correcting teleportation (4 `|0_L⟩` blocks per CNOT). At `pe = 10⁻³`, Fig. 1c achieves both the lowest logical error rate (`≈ 1.01 × 10⁻³`, `α ≈ 1009`) and the fewest physical qubits (`32.19` vs. `44.63` for Fig. 1a and `56.84` for Fig. 1b), with `O(pe²)` scaling across `pe`.
+
+**Two-ancilla `|H_L⟩` magic-state preparation (Fig. 3) and `R_Y(π/4)` gate (Figs. 4–5).** Starting from `|H⟩ = R_Y(π/4)|0⟩` (the `+1` eigenstate of `H`), Fig. 3b applies an 11-CNOT non-fault-tolerant encoder, measures `H_L` with a two-qubit Bell ancilla (`CH` from wire 8 to `1..4` and wire 9 to `5..7`, unentangled by `CX(8,9)` and postselected on `MX(8) = 0`, `MZ(9) = 0`), and finishes with error-detecting Knill teleportation built from two Fig. 1c `|0_L⟩` blocks (`7 + 2 + 16 = 25` physical qubits, compared with `55` for the two-round 7-qubit cat-state circuit in Fig. 3a). Without the `H_L` check, `13` single two-qubit faults in the encoder slip past ideal error detection as wrong logical states; with Fig. 3b's Bell check, all `300` single two-qubit faults either reject (`276`) or yield exact `|H_L⟩` (`24`, `0` failures). Running 16 repeated logical `R_Y(π/4)` gates via Fig. 4 (`C(XZ)`, `MX → m`, conditional `Z^m` then `H^m`) confirms matching logical error rates (`≈ 3.6 × 10⁻⁴` at `pe = 10⁻³`, `O(pe²)`) at more than `2.2×` lower qubit cost (`25.9` vs. `58.2` physical qubits).
+
+To inspect the circuits in the Julia REPL:
+
+```julia
+include("examples/qec/12_goto_steane_prep.jl")
+plotq(prep_1c; labels=labels_1c)
+plotq(prep_3b; labels=labels_3b, fold=110)
+plotq(prep_3a_cat; labels=labels_3a_cat)
+plotq(ry_physical; labels=["|H⟩", "|ψ⟩"])
 ```
 
 For derivations and API details, see [Overview](../../docs/src/qec.md) · [Noisy gadgets](../../docs/src/fault_tolerance.md) · [Codes & factories](../../docs/src/magic_factory.md).
